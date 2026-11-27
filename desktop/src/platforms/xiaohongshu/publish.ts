@@ -11,19 +11,25 @@
  * 不写假的成功记录。
  */
 import { createHash, createHmac } from "node:crypto";
+import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { ASSETS_DIR, DATA_DIR, DESIGN_DIR, UPLOAD_DIR } from "../../core/config";
+import { promisify } from "node:util";
+import { ASSETS_DIR, DATA_DIR, DESIGN_DIR, TMP_DIR, UPLOAD_DIR } from "../../core/config";
 import { log } from "../../core/log";
+import { ffmpegPath } from "../../render/ffmpeg";
 import type { AccountRow } from "../../core/accounts";
 import {
   creatorPermit,
   creatorPostNote,
+  creatorQueryTranscode,
   creatorTopic,
   creatorUploadBinary,
 } from "./api";
 import type { CookieMap } from "./session";
 import type { PublishOutcome } from "./types";
+
+const execFileAsync = promisify(execFile);
 
 const USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
@@ -371,6 +377,356 @@ async function resolveTopics(
     await sleep(300);
   }
   return tags;
+}
+
+/* ---------------------------- 视频笔记（M4 视频） ---------------------------- */
+
+const SUPPORTED_VIDEOS = new Set([".mp4", ".mov", ".m4v"]);
+const VIDEO_BINDS =
+  '{"version":1,"noteId":0,"bizType":0,"noteOrderBind":{},"notePostTiming":{},' +
+  '"noteCollectionBind":{"id":""},"noteSketchCollectionBind":{"id":""},' +
+  '"noteCopyBind":{"copyable":true},' +
+  '"interactionPermissionBind":{"commentPermission":0},"optionRelationList":[]}';
+
+interface VideoProbe {
+  width: number;
+  height: number;
+  durationMs: number;
+  fps: number;
+}
+
+/** 从 `ffmpeg -i` 的 stderr 里读时长/分辨率/帧率，不额外依赖 ffprobe。 */
+function parseProbe(stderr: string): VideoProbe {
+  const duration = /Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(stderr);
+  const durationMs = duration
+    ? Math.round(
+        (Number(duration[1]) * 3600 + Number(duration[2]) * 60 + Number(duration[3])) * 1000
+      )
+    : 0;
+  const dim = /Video:.*?(\d{2,5})x(\d{2,5})/.exec(stderr);
+  const fpsMatch = /(\d+(?:\.\d+)?)\s*fps/.exec(stderr);
+  return {
+    width: dim ? Number(dim[1]) : 0,
+    height: dim ? Number(dim[2]) : 0,
+    durationMs,
+    fps: fpsMatch ? Number(fpsMatch[1]) : 0,
+  };
+}
+
+async function probeVideo(filePath: string): Promise<VideoProbe> {
+  let stderr = "";
+  try {
+    const result = await execFileAsync(ffmpegPath(), ["-i", filePath]);
+    stderr = String(result.stderr || "");
+  } catch (error) {
+    stderr = String((error as { stderr?: string }).stderr || "");
+  }
+  const probe = parseProbe(stderr);
+  if (!probe.width || !probe.height) {
+    throw new XhsPublishError("content", "无法读取视频尺寸，请确认视频文件可正常播放（建议 mp4/H.264）");
+  }
+  return probe;
+}
+
+/** 用内置 ffmpeg 截取首帧作为视频封面（发布流程必需）。 */
+async function extractCover(videoPath: string): Promise<string> {
+  fs.mkdirSync(TMP_DIR, { recursive: true });
+  const out = path.join(
+    TMP_DIR,
+    `xhs-cover-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`
+  );
+  try {
+    await execFileAsync(ffmpegPath(), [
+      "-y",
+      "-ss",
+      "0",
+      "-i",
+      videoPath,
+      "-frames:v",
+      "1",
+      "-q:v",
+      "2",
+      out,
+    ]);
+  } catch (error) {
+    throw new XhsPublishError(
+      "content",
+      `视频封面截取失败：${error instanceof Error ? error.message : String(error)}`
+    );
+  }
+  if (!fs.existsSync(out) || fs.statSync(out).size === 0) {
+    throw new XhsPublishError("content", "视频封面截取失败，请确认视频文件可用");
+  }
+  return out;
+}
+
+/** 申请视频上传许可并把二进制 PUT 到 ROS，返回 fileId 与 video_id。 */
+async function uploadVideoFile(
+  creatorCookie: CookieMap,
+  filePath: string,
+  proxy: string
+): Promise<{ fileId: string; videoId: string }> {
+  const buffer = fs.readFileSync(filePath);
+  let permit;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    permit = await creatorPermit(creatorCookie, "video", proxy);
+    if (permit.success) break;
+    await sleep(600);
+  }
+  if (!permit || !permit.success) {
+    throw new XhsPublishError(
+      "platform",
+      `获取视频上传许可失败：${permit?.message || "请稍后重试"}`
+    );
+  }
+  const data = asRecord(permit.payload?.data);
+  const permits = Array.isArray(data.uploadTempPermits) ? data.uploadTempPermits : [];
+  const first = asRecord(permits[0]);
+  const rawFileIds = Array.isArray(first.fileIds) ? first.fileIds : [];
+  const fileId = String(rawFileIds[0] || "").split("/").pop() || "";
+  const uploadHost = String(pick(first, "uploadAddr") || "ros-upload.xiaohongshu.com");
+  const token = String(first.token || "");
+  const expireTime = String(first.expireTime || "");
+  if (!fileId || !token) {
+    throw new XhsPublishError("platform", "视频上传许可返回不完整，请稍后重试");
+  }
+  const xt = String(permit.xt || "").slice(0, 10);
+  const message = `${xt};${expireTime.slice(0, 10)}`;
+  const signature = uploadSignature(message, fileId, buffer.length, uploadHost);
+  const { videoId } = await creatorUploadBinary(
+    uploadHost,
+    fileId,
+    buffer,
+    uploadHeaders(message, signature, token, uploadHost),
+    proxy
+  );
+  if (!videoId) {
+    throw new XhsPublishError("platform", "视频上传成功但没有返回 video_id，接口可能已改版");
+  }
+  return { fileId, videoId };
+}
+
+/** 轮询转码状态。查询接口不可用时跳过等待（Python 2026-07-25 实证可直接发布）。 */
+async function waitTranscode(
+  creatorCookie: CookieMap,
+  videoId: string,
+  proxy: string
+): Promise<boolean> {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const result = await creatorQueryTranscode(creatorCookie, videoId, proxy).catch(() => null);
+    if (!result || !result.success) {
+      log.warn(`小红书转码查询不可用（${result?.message || "请求失败"}），跳过等待直接发布`);
+      return false;
+    }
+    const data = asRecord(result.payload?.data);
+    const status = data.status;
+    if (
+      data.hasFirstFrame === true ||
+      data.has_first_frame === true ||
+      data.firstFrameFileId ||
+      data.first_frame_file_id ||
+      status === 2 ||
+      status === "success" ||
+      status === "SUCCESS" ||
+      !Object.keys(data).length
+    ) {
+      return true;
+    }
+    await sleep(2000);
+  }
+  log.warn("小红书视频转码未在等待窗口内就绪，继续发布（服务端会异步转码）");
+  return false;
+}
+
+function videoNoteBody(
+  title: string,
+  desc: string,
+  privacyType: number,
+  video: { fileId: string; width: number; height: number; durationMs: number; fps: number },
+  cover: FileInfo
+): Record<string, unknown> {
+  const videoMeta = {
+    bitrate: null,
+    colour_primaries: "BT.709",
+    duration: video.durationMs,
+    format: "AVC",
+    frame_rate: Math.round(video.fps * 1000) / 1000,
+    height: video.height,
+    matrix_coefficients: "BT.709",
+    rotation: 0,
+    transfer_characteristics: "BT.709",
+    width: video.width,
+  };
+  const audioMeta = {
+    bitrate: null,
+    channels: 2,
+    duration: video.durationMs,
+    format: "AAC",
+    sampling_rate: 48000,
+  };
+  const rounded = Math.round((video.durationMs / 1000) * 1000) / 1000;
+  const durationSeconds = Number.isInteger(rounded) ? Math.trunc(rounded) : rounded;
+  const videoFileId = `spectrum/${video.fileId}`;
+  const coverFileId = `spectrum/${cover.fileIds}`;
+  const contextJson = JSON.stringify({
+    recommend_title: { recommend_title_id: "", is_use: 3, used_index: -1 },
+    recommendTitle: [],
+    recommend_topics: { used: [] },
+  });
+  return {
+    common: {
+      type: "video",
+      title,
+      note_id: "",
+      desc,
+      source: NOTE_SOURCE,
+      business_binds: VIDEO_BINDS,
+      ats: [],
+      hash_tag: [],
+      privacy_info: { op_type: 1, type: privacyType, user_ids: [] },
+      goods_info: {},
+      biz_relations: [],
+      capa_trace_info: { contextJson },
+    },
+    image_info: null,
+    video_info: {
+      fileid: videoFileId,
+      file_id: videoFileId,
+      format_width: video.width,
+      format_height: video.height,
+      video_preview_type: "",
+      composite_metadata: { video: videoMeta, audio: audioMeta },
+      timelines: [],
+      cover: {
+        fileid: coverFileId,
+        file_id: coverFileId,
+        height: cover.height,
+        width: cover.width,
+        frame: { ts: 0, is_user_select: false, is_upload: false },
+        stickers: { version: 2, neptune: [] },
+        fonts: [],
+        extra_info_json:
+          '{"cover_recommend":{"isUseRecommend":false,"isAiCover":false}}',
+      },
+      chapters: [],
+      summary: "",
+      chapter_sync_text: false,
+      segments: {
+        count: 1,
+        need_slice: false,
+        items: [
+          {
+            mute: 0,
+            speed: 1,
+            start: 0,
+            duration: durationSeconds,
+            transcoded: 0,
+            media_source: 1,
+            original_metadata: { video: videoMeta, audio: audioMeta },
+          },
+        ],
+      },
+      entrance: "web",
+      pk_cover_biz_relations: [],
+    },
+  };
+}
+
+export interface VideoNoteInput {
+  title: string;
+  desc: string;
+  video: string;
+  topics: string[];
+  privacyType: number;
+}
+
+/** 发布视频笔记：探测/截封面 → 上传视频 → 提交 video note。 */
+export async function publishVideoNote(
+  account: AccountRow,
+  creatorCookie: CookieMap,
+  input: VideoNoteInput
+): Promise<PublishOutcome> {
+  const videoPath = resolveLocalAsset(input.video);
+  if (!videoPath) {
+    throw new XhsPublishError("content", `视频文件不存在：${String(input.video || "空路径")}`);
+  }
+  const suffix = path.extname(videoPath).toLowerCase();
+  if (!SUPPORTED_VIDEOS.has(suffix)) {
+    throw new XhsPublishError(
+      "content",
+      `小红书视频只支持 mp4 / mov / m4v，当前为 ${suffix || "未知格式"}`
+    );
+  }
+  const probe = await probeVideo(videoPath);
+  const coverPath = await extractCover(videoPath);
+  let cover: FileInfo;
+  try {
+    cover = await uploadOne(creatorCookie, coverPath, account.proxy);
+  } finally {
+    try {
+      fs.unlinkSync(coverPath);
+    } catch {
+      /* 临时封面清理失败不影响发布 */
+    }
+  }
+  const uploaded = await uploadVideoFile(creatorCookie, videoPath, account.proxy);
+  await waitTranscode(creatorCookie, uploaded.videoId, account.proxy);
+
+  const tags = input.topics.length
+    ? await resolveTopics(creatorCookie, input.topics, account.proxy)
+    : [];
+  let body = videoNoteBody(
+    input.title,
+    input.desc,
+    input.privacyType,
+    {
+      fileId: uploaded.fileId,
+      width: probe.width,
+      height: probe.height,
+      durationMs: probe.durationMs,
+      fps: probe.fps,
+    },
+    cover
+  );
+  if (tags.length) {
+    const common = asRecord(body.common);
+    common.hash_tag = tags;
+    common.desc = `${String(common.desc || "")}${tags
+      .map((tag) => ` #${tag.name}[话题]# `)
+      .join("")}`;
+    body = { ...body, common };
+  }
+
+  const first = await creatorPostNote(creatorCookie, JSON.stringify(body), account.proxy);
+  if (first.success) {
+    return {
+      ok: true,
+      message: first.message || "视频笔记发布成功",
+      result: {
+        platform: "xiaohongshu",
+        stage: "post_note_video",
+        video_id: uploaded.videoId,
+        response: first.payload,
+      },
+    };
+  }
+  const text = String(first.message || "");
+  const kind = /频繁|风控|限流|稍后|406|429|code=-1/.test(text)
+    ? "rate"
+    : /登录|未登录|401|会话/.test(text)
+      ? "auth"
+      : "platform";
+  return {
+    ok: false,
+    message: `视频发布失败：${first.message || "平台未给出原因"}`,
+    result: {
+      platform: "xiaohongshu",
+      stage: "post_note_video",
+      video_id: uploaded.videoId,
+      response: first.payload,
+    },
+    kind,
+  };
 }
 
 /** 发布图文笔记：校验、上传图片、提交 post_note。 */

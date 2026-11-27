@@ -472,6 +472,30 @@ export async function creatorPostNote(
   return doPost(`${EDITH_ORIGIN}${api}`, headers, body, creatorCookie, proxy);
 }
 
+/**
+ * GET /web_api/sns/capa/postgw/query_transcode（视频转码状态）。
+ * 与 Python 对齐：沿用 publish_permit 档位；失败时调用方跳过等待直接发布。
+ */
+export async function creatorQueryTranscode(
+  creatorCookie: CookieMap,
+  videoId: string,
+  proxy = ""
+): Promise<XhsHttpResult> {
+  const params = new URLSearchParams();
+  params.set("video_id", String(videoId));
+  params.set("need_transcode", "false");
+  params.set("resource_type", "0");
+  const api = `/web_api/sns/capa/postgw/query_transcode?${params.toString()}`;
+  const headers = await creatorSignedHeaders(creatorCookie, api, "", proxy, {
+    method: "GET",
+    mnsProfile: "publish_permit",
+    b1Profile: "login",
+    referer: PUBLISH_REFERER,
+    secFetchSite: "same-site",
+  });
+  return doGet(`${EDITH_ORIGIN}${api}`, headers, creatorCookie, proxy);
+}
+
 /** POST /api/galaxy/creator/note/delete（删除已发布笔记，创作平台接口）。 */
 export async function creatorDeleteNote(
   creatorCookie: CookieMap,

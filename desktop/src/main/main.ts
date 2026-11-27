@@ -50,6 +50,8 @@ process.on("unhandledRejection", (reason) => {
 // QUIC 与非代理 UDP 后页面仍走 HTTP/2，登录流程不受影响。
 app.commandLine.appendSwitch("disable-quic");
 app.commandLine.appendSwitch("force-webrtc-ip-handling-policy", "disable_non_proxied_udp");
+// 关闭 mDNS / 媒体路由，避免 Chromium 在本机再开 UDP 监听触发防火墙提示。
+app.commandLine.appendSwitch("disable-features", "WebRtcHideLocalIpsWithMdns,MediaRouter");
 
 // 兜底：任何窗口（含后续新建的）都不允许把非 http(s) 协议交给系统，
 // 否则 Chromium 会弹「获取打开此 'bitbrowser' 链接的应用」这类系统窗口。

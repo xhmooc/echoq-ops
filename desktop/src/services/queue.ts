@@ -488,7 +488,8 @@ export function rescheduleJob(jobId: number, at: number): Record<string, unknown
   return serializeJob(getJobRow(jobId));
 }
 
-function settleDraft(draftId: number, stamp: number): void {  const remaining = queryOne<{ n: number }>(
+function settleDraft(draftId: number, stamp: number): void {
+  const remaining = queryOne<{ n: number }>(
     "SELECT COUNT(*) AS n FROM jobs WHERE draft_id=? AND status IN ('pending','retry','running','pending_confirm')",
     draftId
   );

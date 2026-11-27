@@ -1399,7 +1399,7 @@ body.lb-open { overflow: hidden; }
 .form-row .desc { font-size: 11px; color: var(--ink-3); line-height: 1.5; }
 
 .qr-box { text-align: center; padding: 8px 0 4px; }
-.qr-box img { width: 220px; height: 220px; image-rendering: pixelated; border: 1px solid var(--line); border-radius: 10px; background: var(--on-accent); }
+.qr-box img { display: block; margin: 0 auto; width: 180px; height: 180px; object-fit: contain; padding: 8px; image-rendering: pixelated; border: 1px solid var(--line); border-radius: 8px; background: #fff; box-sizing: content-box; }
 .qr-status { margin-top: 10px; color: var(--ink-2); font-size: 13px; min-height: 20px; }
 .qr-window {
   margin-top: 12px;

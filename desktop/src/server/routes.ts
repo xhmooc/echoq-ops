@@ -34,6 +34,10 @@ import { checkSession, publishDraft } from "../platforms/wechat/publish";
 import { DouyinQrRegistry } from "../platforms/douyin/qr";
 import { checkSession as douyinCheckSession } from "../platforms/douyin/adapter";
 import { XhsQrRegistry } from "../platforms/xiaohongshu/qr";
+import { BiliQrRegistry } from "../platforms/bilibili/qr";
+import { checkSession as biliCheckSession } from "../platforms/bilibili/adapter";
+import { ChannelsQrRegistry } from "../platforms/wechat_channels/qr";
+import { checkSession as channelsCheckSession } from "../platforms/wechat_channels/adapter";
 import { fetchPublished, markSyncError, savePublished } from "../platforms/wechat/published";
 import { overview } from "../services/overview";
 import {
@@ -86,6 +90,7 @@ import {
 import {
   accountsStatus,
   deletePublishedContent,
+  editPublishedContent,
   listComments,
   listNotes,
   metrics,
@@ -113,7 +118,7 @@ import {
 } from "../services/misc";
 import { getTask, submit } from "../services/tasks";
 import { applyTheme, listThemes, render as renderRich } from "../services/richtext";
-import { checkCopy, generateCopy, generateFromBrief, rewriteCopy } from "../services/copy";
+import { checkCopy, generateCopy, generateCopyWithLlm, rewriteCopy } from "../services/copy";
 import { handleUpload } from "../services/uploads";
 import { createBackup, restoreBackup } from "../services/backup";
 import {
@@ -154,11 +159,15 @@ import {
 const registry = new QrRegistry();
 const douyinRegistry = new DouyinQrRegistry();
 const xhsQrRegistry = new XhsQrRegistry();
+const biliQrRegistry = new BiliQrRegistry();
+const channelsQrRegistry = new ChannelsQrRegistry();
 
-/** 按会话 id 前缀选择扫码会话，避免三个平台的会话混在一起。 */
+/** 按会话 id 前缀选择扫码会话，避免多平台的会话混在一起。 */
 function pickQrSession(sid: string) {
   if (sid.startsWith("dy")) return douyinRegistry.get(sid);
   if (sid.startsWith("xhs")) return xhsQrRegistry.get(sid);
+  if (sid.startsWith("bili")) return biliQrRegistry.get(sid);
+  if (sid.startsWith("ch")) return channelsQrRegistry.get(sid);
   return registry.get(sid);
 }
 
@@ -429,7 +438,9 @@ export function buildRouter(): Router {
     if (
       platform !== "wechat_mp" &&
       platform !== "douyin" &&
-      platform !== "xiaohongshu"
+      platform !== "xiaohongshu" &&
+      platform !== "bilibili" &&
+      platform !== "wechat_channels"
     ) {
       throw new HttpError(400, "该平台暂不支持扫码登录，请粘贴 Cookie 接入");
     }
@@ -437,6 +448,8 @@ export function buildRouter(): Router {
     const proxy = String(ctx.body.proxy || "");
     if (platform === "douyin") return ok(await douyinRegistry.start(proxy));
     if (platform === "xiaohongshu") return ok(await xhsQrRegistry.start(proxy));
+    if (platform === "bilibili") return ok(await biliQrRegistry.start(proxy));
+    if (platform === "wechat_channels") return ok(await channelsQrRegistry.start(proxy));
     return ok(await registry.start(proxy));
   });
   router.get("/api/accounts/qr/:sid", (ctx) => ok(pickQrSession(ctx.params.sid).payload()));
@@ -444,6 +457,8 @@ export function buildRouter(): Router {
     const sid = ctx.params.sid;
     const isDouyin = sid.startsWith("dy");
     const isXhs = sid.startsWith("xhs");
+    const isBili = sid.startsWith("bili");
+    const isChannels = sid.startsWith("ch");
     const session = pickQrSession(sid);
     const payload = session.payload() as unknown as {
       status?: string;
@@ -462,8 +477,24 @@ export function buildRouter(): Router {
     if (!state.cookie_header) {
       throw new HttpError(400, "扫码完成但没有拿到有效登录态，请重试");
     }
-    const platform = isDouyin ? "douyin" : isXhs ? "xiaohongshu" : "wechat_mp";
-    const fallbackName = isDouyin ? "抖音账号" : isXhs ? "小红书账号" : "公众号";
+    const platform = isDouyin
+      ? "douyin"
+      : isXhs
+        ? "xiaohongshu"
+        : isBili
+          ? "bilibili"
+          : isChannels
+            ? "wechat_channels"
+            : "wechat_mp";
+    const fallbackName = isDouyin
+      ? "抖音账号"
+      : isXhs
+        ? "小红书账号"
+        : isBili
+          ? "哔哩哔哩账号"
+          : isChannels
+            ? "微信视频号"
+            : "公众号";
     const account = upsertSession(
       platform,
       String(ctx.body.name || payload.nickname || fallbackName),
@@ -477,6 +508,8 @@ export function buildRouter(): Router {
     );
     if (isDouyin) douyinRegistry.drop(sid);
     else if (isXhs) xhsQrRegistry.drop(sid);
+    else if (isBili) biliQrRegistry.drop(sid);
+    else if (isChannels) channelsQrRegistry.drop(sid);
     else registry.drop(sid);
     return ok(account);
   });
@@ -499,7 +532,11 @@ export function buildRouter(): Router {
         ? await xhsCheckSession(row)
         : row.platform === "douyin"
           ? await douyinCheckSession(decryptSession(row), row.proxy || "")
-          : await checkSession(decryptSession(row), row.proxy || "");
+          : row.platform === "bilibili"
+            ? await biliCheckSession(decryptSession(row), row.proxy || "")
+            : row.platform === "wechat_channels"
+              ? await channelsCheckSession(decryptSession(row), row.proxy || "")
+              : await checkSession(decryptSession(row), row.proxy || "");
     markChecked(id, Boolean(result.ok), result.message || "");
     if (result.ok) {
       saveProfile(id, {
@@ -716,9 +753,9 @@ export function buildRouter(): Router {
   });
 
   // ---------------------------------------------------------------- 文案
-  router.post("/api/copy/generate", (ctx) =>
+  router.post("/api/copy/generate", async (ctx) =>
     ok(
-      generateFromBrief(String(ctx.body.brief || ""), {
+      await generateCopyWithLlm(String(ctx.body.brief || ""), {
         topic: String(ctx.body.topic || ""),
         tone: String(ctx.body.tone || ""),
         tags: ctx.body.tags === undefined ? true : Boolean(ctx.body.tags),
@@ -1307,6 +1344,23 @@ export function buildRouter(): Router {
         platform: ctx.body.platform,
         account_id: ctx.body.account_id,
         remote_note_id: ctx.body.remote_note_id,
+        record_id: ctx.body.record_id,
+        title: ctx.body.title,
+        desc: ctx.body.desc,
+      })
+    )
+  );
+  router.post("/api/published/edit", async (ctx) =>
+    ok(
+      await editPublishedContent({
+        platform: ctx.body.platform,
+        account_id: ctx.body.account_id,
+        remote_note_id: ctx.body.remote_note_id,
+        record_id: ctx.body.record_id,
+        title: ctx.body.title,
+        desc: ctx.body.desc,
+        topics: ctx.body.topics,
+        note_type: ctx.body.note_type,
       })
     )
   );

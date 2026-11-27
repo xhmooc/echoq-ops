@@ -857,7 +857,8 @@
     } else if (action === "account-panel") {
       clickButton("#btn-account");
     } else if (action === "login") {
-      clickButton("#btn-account");
+      if (typeof openLoginForm === "function") openLoginForm();
+      else clickButton("#btn-account");
     }
   }
 
@@ -1567,6 +1568,8 @@
       xiaohongshu: ["xhs", "红"],
       douyin: ["dy", "抖"],
       wechat_mp: ["wx", "公"],
+      wechat_channels: ["vx", "视"],
+      bilibili: ["bl", "B"],
     };
     const columns = days
       .map((day) => {
@@ -1818,7 +1821,7 @@
       $$("#preview-tabs [data-pv-platform]").forEach((btn) => {
         btn.classList.toggle("active", btn.dataset.pvPlatform === state.previewPlatform);
       });
-      const names = { xiaohongshu: "小红书", douyin: "抖音", wechat_mp: "公众号" };
+      const names = { xiaohongshu: "小红书", douyin: "抖音", wechat_mp: "公众号", wechat_channels: "视频号", bilibili: "B站" };
       const tag = $("#pv-platform");
       if (tag) tag.textContent = names[state.previewPlatform] || "小红书";
       const editorTag = $("#editor-platform-tag");
@@ -2507,6 +2510,11 @@
       badge.textContent = String(unread);
       badge.hidden = !unread;
     }
+    // 未登录时显示「登录云端账号」，登录后才显示「退出登录」。
+    const loginBtn = $("#up-login");
+    if (loginBtn) loginBtn.hidden = Boolean(cloud.logged_in);
+    const quitBtn = $("#up-quit");
+    if (quitBtn) quitBtn.hidden = !cloud.logged_in;
   }
 
   function openUserPop() {
@@ -2566,6 +2574,11 @@
       }
       if (event.target.closest("#up-update")) {
         toast(versionToast("已是最新版本"));
+        return;
+      }
+      if (event.target.closest("#up-login")) {
+        closeUserPop();
+        if (typeof openLoginForm === "function") openLoginForm();
         return;
       }
       if (event.target.closest("#up-quit")) {

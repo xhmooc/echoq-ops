@@ -26,9 +26,7 @@ export interface PublishPayload {
   wx_theme?: string;
   images?: string[];
   content_type?: string;
-}
-
-export interface PublishOutcome {
+}export interface PublishOutcome {
   ok: boolean;
   message: string;
   result: Record<string, unknown>;
@@ -245,6 +243,23 @@ function plainToHtml(text: string): string {
   return paragraphs.map((item) => `<p>${item.replace(/\n/g, "<br/>")}</p>`).join("");
 }
 
+/**
+ * 公众号贴图（图片消息）：1-9 张图按原比例竖排在正文顶部，短文案放在图片之后。
+ * 与 Python ops/platforms/wechat_mp.py::_pic_payload 对齐；正文图片会在
+ * articleHtml → uploadInlineImages 里逐张上传成 cdn 地址。
+ */
+function picPayload(payload: PublishPayload, images: string[]): PublishPayload {
+  let textHtml = String(payload.body_html || "").trim();
+  if (!textHtml) textHtml = plainToHtml(String(payload.desc || ""));
+  const pics = images
+    .map(
+      (file) =>
+        `<p style="text-align:center;margin:0 0 12px;"><img src="${file}" style="max-width:100%;" /></p>`
+    )
+    .join("");
+  return { ...payload, body_html: `${pics}${textHtml}`, images: images.slice(0, 1) };
+}
+
 async function articleHtml(client: WeChatClient, payload: PublishPayload): Promise<string> {
   let html = String(payload.body_html || "").trim();
   if (!html) html = plainToHtml(String(payload.desc || ""));
@@ -333,17 +348,28 @@ export async function publishDraft(
     return { ok: false, message: problems.join("；"), result: { stage: "validate" }, kind: "content" };
   }
   const images = (payload.images || []).map(String).filter(Boolean);
+  const contentType = String(payload.content_type || "");
+  const isImageMessage = contentType === "image_message";
   const client = new WeChatClient(session, proxy);
   let draftId = "";
   try {
     await ensureTokenAsync(client);
-    const cover = await uploadCover(client, localAssetPath(images[0]) || images[0]);
+    const draftPayload = isImageMessage ? picPayload(payload, images) : payload;
+    const coverFile = localAssetPath(images[0]) || images[0];
+    const cover = await uploadCover(client, coverFile);
     // 每次都新建草稿：按标题复用旧草稿不会更新正文与封面，会把旧内容发出去。
-    draftId = await createDraft(client, payload, cover);
+    draftId = await createDraft(client, draftPayload, cover);
     return {
       ok: true,
-      message: "已保存到公众号草稿箱，请在公众平台确认后手动发表",
-      result: { action: "draft", draft_id: draftId, stage: "draft" },
+      message: isImageMessage
+        ? "已保存到公众号图片消息（贴图）草稿箱，请在公众平台确认后手动发表"
+        : "已保存到公众号草稿箱，请在公众平台确认后手动发表",
+      result: {
+        action: "draft",
+        draft_id: draftId,
+        stage: "draft",
+        content_type: isImageMessage ? "image_message" : "long_article",
+      },
     };
   } catch (error) {
     if (error instanceof PlatformFailure) {

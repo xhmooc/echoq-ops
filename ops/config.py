@@ -89,8 +89,8 @@ DEFAULT_PORT = int(os.getenv("OPS_PORT", "8710"))
 DRY_RUN = str(os.getenv("OPS_DRY_RUN", "")).strip().lower() in {"1", "true", "yes", "on"}
 
 # EchoQ-Cloud 地址：账号登录、订阅校验、文案/配图中转都走这里。
-# 打包后的客户端默认连正式域名；源码运行默认连本地 8787，便于联调。
-_DEFAULT_CLOUD = "https://ops.echoq.cn" if FROZEN else "http://127.0.0.1:8787"
+# 默认直连正式云端；要连本地 8787 联调时显式设置 OPS_CLOUD_BASE_URL。
+_DEFAULT_CLOUD = "https://ops.echoq.cn"
 CLOUD_BASE_URL = (os.getenv("OPS_CLOUD_BASE_URL") or _DEFAULT_CLOUD).rstrip("/")
 
 # 文案模型必须在中转白名单内；云端默认与白名单都是 deepseek-chat。

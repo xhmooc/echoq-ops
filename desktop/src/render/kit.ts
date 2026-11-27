@@ -59,6 +59,26 @@ export const PLATFORM_PROFILES: Record<string, PlatformProfile> = {
     tagsMax: 3,
     safe: { top: 40, bottom: 40 },
   },
+  bilibili: {
+    key: "bilibili",
+    name: "哔哩哔哩",
+    // 图文动态竖版 3:4，与小红书一致；视频投稿不使用图文画布。
+    canvas: { width: 1080, height: 1440 },
+    titleMax: 14,
+    perPage: 3,
+    tagsMax: 6,
+    safe: { top: 0, bottom: 0 },
+  },
+  wechat_channels: {
+    key: "wechat_channels",
+    name: "微信视频号",
+    // 视频号以视频为主，画布仅用于封面预览，沿用竖版。
+    canvas: { width: 1080, height: 1440 },
+    titleMax: 12,
+    perPage: 3,
+    tagsMax: 3,
+    safe: { top: 0, bottom: 0 },
+  },
 };
 
 export function platformProfile(platform: unknown): PlatformProfile {

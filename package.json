@@ -3,6 +3,12 @@
   "version": "0.1.0",
   "private": true,
   "description": "EchoQ-Ops local signing runtime (crypto-js)",
+  "scripts": {
+    "seo:check": "node website/tools/seo-submit.mjs check",
+    "seo:indexnow": "node website/tools/seo-submit.mjs indexnow",
+    "seo:baidu": "node website/tools/seo-submit.mjs baidu",
+    "seo:submit": "node website/tools/seo-submit.mjs all"
+  },
   "dependencies": {
     "crypto-js": "^4.2.0"
   }

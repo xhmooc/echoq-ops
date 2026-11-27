@@ -254,6 +254,9 @@ svg { display: block; flex: 0 0 auto; }
   border-radius: 8px; background: var(--surface-2); color: var(--ink-2); font-size: 12.5px;
 }
 .up-out:hover { background: var(--bad-soft); color: var(--bad); }
+.up-out.login { color: var(--brand); }
+.up-out.login:hover { background: var(--surface-2); color: var(--brand); }
+.up-out[hidden] { display: none; }
 
 /* ---------------- 顶栏 ---------------- */
 .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; }
@@ -478,6 +481,10 @@ table.data tbody tr:last-child td { border-bottom: 0; }
 .plat.xhs { background: #ff2442; }
 .plat.dy { background: #16181d; }
 .plat.wx { background: #07c160; }
+.plat.vx { background: #fa9d3b; }
+.plat.bl { background: #00a1d6; }
+.thumb.vx { background: #fa9d3b; }
+.thumb.bl { background: #00a1d6; }
 .plat-wrap { display: flex; align-items: center; }
 .plat-wrap .plat + .plat { margin-left: -6px; border: 1px solid var(--surface); }
 

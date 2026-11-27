@@ -1,0 +1,2255 @@
+{
+  "ok": true,
+  "strict": false,
+  "browserSkipped": false,
+  "lint": {
+    "ok": true,
+    "errorCount": 0,
+    "warningCount": 5,
+    "infoCount": 0,
+    "findings": [
+      {
+        "code": "duplicate_media_discovery_risk",
+        "severity": "warning",
+        "message": "Detected 3 matching img entries with the same source/start/duration.",
+        "selector": "[data-composition-id]",
+        "dataAttributes": {},
+        "sourceFile": "D:\\Projects\\EchoQ-Ops\\promo-video\\film\\index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Avoid duplicated media nodes that can be discovered twice during compilation."
+      },
+      {
+        "code": "timeline_track_too_dense",
+        "severity": "warning",
+        "message": "This HTML file has 5 timed elements. Smaller sub-compositions keep timelines easier to read, iterate on, and diff.",
+        "selector": "[data-composition-id]",
+        "dataAttributes": {},
+        "sourceFile": "D:\\Projects\\EchoQ-Ops\\promo-video\\film\\index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Move coherent scene groups into separate .html files under compositions/ and mount them from the parent with data-composition-src so the timeline stays easier to inspect, revise, and validate."
+      },
+      {
+        "code": "nested_structure_needs_subcomposition",
+        "severity": "warning",
+        "message": "<div id=\"world\"> is a timeline element that contains nested <section id=\"p0\">. The timeline shows one row per top-level element, and the root composition is built only from sub-compositions.",
+        "selector": "#world",
+        "dataAttributes": {},
+        "sourceFile": "D:\\Projects\\EchoQ-Ops\\promo-video\\film\\index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Move <div id=\"world\"> and its contents into a sub-composition file and mount it with data-composition-src."
+      },
+      {
+        "code": "nested_structure_needs_subcomposition",
+        "severity": "warning",
+        "message": "<div id=\"brandChip\"> is a timeline element that contains nested <img>. The timeline shows one row per top-level element, and the root composition is built only from sub-compositions.",
+        "selector": "#brandChip",
+        "dataAttributes": {},
+        "sourceFile": "D:\\Projects\\EchoQ-Ops\\promo-video\\film\\index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Move <div id=\"brandChip\"> and its contents into a sub-composition file and mount it with data-composition-src."
+      },
+      {
+        "code": "nested_structure_needs_subcomposition",
+        "severity": "warning",
+        "message": "<div id=\"pipeline\"> is a timeline element that contains nested <div id=\"pline\">. The timeline shows one row per top-level element, and the root composition is built only from sub-compositions.",
+        "selector": "#pipeline",
+        "dataAttributes": {},
+        "sourceFile": "D:\\Projects\\EchoQ-Ops\\promo-video\\film\\index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "fixHint": "Move <div id=\"pipeline\"> and its contents into a sub-composition file and mount it with data-composition-src."
+      }
+    ],
+    "filesScanned": 1
+  },
+  "runtime": {
+    "ok": true,
+    "errorCount": 0,
+    "warningCount": 0,
+    "infoCount": 0,
+    "findings": []
+  },
+  "layout": {
+    "ok": true,
+    "errorCount": 0,
+    "warningCount": 5,
+    "infoCount": 27,
+    "findings": [
+      {
+        "code": "container_overflow",
+        "severity": "warning",
+        "time": 6.333,
+        "selector": "#shotTopics",
+        "message": "Element extends outside a clipping layout container.",
+        "rect": {
+          "left": 881,
+          "top": 255.54,
+          "right": 1811.05,
+          "bottom": 778.69,
+          "width": 930.05,
+          "height": 523.15
+        },
+        "containerSelector": "#appwin1 > div:nth-of-type(2) > div:nth-of-type(1)",
+        "fixHint": "Resize/reposition the child or container, or mark intentional overflow with data-layout-allow-overflow.",
+        "containerRect": {
+          "left": 881,
+          "top": 255.54,
+          "right": 1809,
+          "bottom": 778.54,
+          "width": 928,
+          "height": 523
+        },
+        "overflow": {
+          "right": 2.05
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 881,
+          "y": 255.54,
+          "width": 930.05,
+          "height": 523.15
+        },
+        "firstSeen": 6.333,
+        "lastSeen": 35.889,
+        "occurrences": 8,
+        "heldMs": 0,
+        "times": [
+          6.333,
+          10.556,
+          14.778,
+          19,
+          23.222,
+          27.444,
+          31.667,
+          35.889
+        ]
+      },
+      {
+        "code": "container_overflow",
+        "severity": "warning",
+        "time": 14.778,
+        "selector": "#shotStudio",
+        "message": "Element extends outside a clipping layout container.",
+        "rect": {
+          "left": 881,
+          "top": 254.94,
+          "right": 1811.05,
+          "bottom": 778.09,
+          "width": 930.05,
+          "height": 523.15
+        },
+        "containerSelector": "#appwin2 > div:nth-of-type(2) > div:nth-of-type(1)",
+        "fixHint": "Resize/reposition the child or container, or mark intentional overflow with data-layout-allow-overflow.",
+        "containerRect": {
+          "left": 881,
+          "top": 254.94,
+          "right": 1809,
+          "bottom": 777.94,
+          "width": 928,
+          "height": 523
+        },
+        "overflow": {
+          "right": 2.05
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 881,
+          "y": 254.94,
+          "width": 930.05,
+          "height": 523.15
+        },
+        "firstSeen": 14.778,
+        "lastSeen": 35.889,
+        "occurrences": 6,
+        "heldMs": 0,
+        "times": [
+          14.778,
+          19,
+          23.222,
+          27.444,
+          31.667,
+          35.889
+        ]
+      },
+      {
+        "code": "container_overflow",
+        "severity": "warning",
+        "time": 19,
+        "selector": "#shotLibrary",
+        "message": "Element extends outside a clipping layout container.",
+        "rect": {
+          "left": 881,
+          "top": 248.29,
+          "right": 1811.05,
+          "bottom": 771.44,
+          "width": 930.05,
+          "height": 523.15
+        },
+        "containerSelector": "#appwin3 > div:nth-of-type(2) > div:nth-of-type(1)",
+        "fixHint": "Resize/reposition the child or container, or mark intentional overflow with data-layout-allow-overflow.",
+        "containerRect": {
+          "left": 881,
+          "top": 248.29,
+          "right": 1809,
+          "bottom": 771.29,
+          "width": 928,
+          "height": 523
+        },
+        "overflow": {
+          "right": 2.05
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 881,
+          "y": 248.29,
+          "width": 930.05,
+          "height": 523.15
+        },
+        "firstSeen": 19,
+        "lastSeen": 35.889,
+        "occurrences": 5,
+        "heldMs": 0,
+        "times": [
+          19,
+          23.222,
+          27.444,
+          31.667,
+          35.889
+        ]
+      },
+      {
+        "code": "container_overflow",
+        "severity": "warning",
+        "time": 23.222,
+        "selector": "#shotPreview",
+        "message": "Element extends outside a clipping layout container.",
+        "rect": {
+          "left": 881,
+          "top": 255.02,
+          "right": 1811.05,
+          "bottom": 778.17,
+          "width": 930.05,
+          "height": 523.15
+        },
+        "containerSelector": "#appwin4 > div:nth-of-type(2) > div:nth-of-type(1)",
+        "fixHint": "Resize/reposition the child or container, or mark intentional overflow with data-layout-allow-overflow.",
+        "containerRect": {
+          "left": 881,
+          "top": 255.02,
+          "right": 1809,
+          "bottom": 778.02,
+          "width": 928,
+          "height": 523
+        },
+        "overflow": {
+          "right": 2.05
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 881,
+          "y": 255.02,
+          "width": 930.05,
+          "height": 523.15
+        },
+        "firstSeen": 23.222,
+        "lastSeen": 35.889,
+        "occurrences": 4,
+        "heldMs": 0,
+        "times": [
+          23.222,
+          27.444,
+          31.667,
+          35.889
+        ]
+      },
+      {
+        "code": "container_overflow",
+        "severity": "warning",
+        "time": 31.667,
+        "selector": "#shotQueue",
+        "message": "Element extends outside a clipping layout container.",
+        "rect": {
+          "left": 881,
+          "top": 254.94,
+          "right": 1811.05,
+          "bottom": 778.09,
+          "width": 930.05,
+          "height": 523.15
+        },
+        "containerSelector": "#appwin5 > div:nth-of-type(2) > div:nth-of-type(1)",
+        "fixHint": "Resize/reposition the child or container, or mark intentional overflow with data-layout-allow-overflow.",
+        "containerRect": {
+          "left": 881,
+          "top": 254.94,
+          "right": 1809,
+          "bottom": 777.94,
+          "width": 928,
+          "height": 523
+        },
+        "overflow": {
+          "right": 2.05
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 881,
+          "y": 254.94,
+          "width": 930.05,
+          "height": 523.15
+        },
+        "firstSeen": 31.667,
+        "lastSeen": 35.889,
+        "occurrences": 2,
+        "heldMs": 0,
+        "times": [
+          31.667,
+          35.889
+        ]
+      },
+      {
+        "code": "canvas_overflow",
+        "severity": "info",
+        "time": 6.333,
+        "selector": "h1.p0-title",
+        "message": "Text extends outside the composition canvas.",
+        "rect": {
+          "left": -1810,
+          "top": 379,
+          "right": -1168.47,
+          "bottom": 579.03,
+          "width": 641.53,
+          "height": 200.03
+        },
+        "containerSelector": "#root",
+        "text": "内容运营的六件事，不该有六个入口。",
+        "fixHint": "Move the text inward, reduce its size, or mark intentional off-canvas animation with data-layout-allow-overflow.",
+        "containerRect": {
+          "left": 0,
+          "top": 0,
+          "right": 1920,
+          "bottom": 1080,
+          "width": 1920,
+          "height": 1080
+        },
+        "overflow": {
+          "left": 1810
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": -1810,
+          "y": 379,
+          "width": 641.53,
+          "height": 200.03
+        },
+        "firstSeen": 6.333,
+        "lastSeen": 35.889,
+        "occurrences": 8,
+        "heldMs": 0,
+        "times": [
+          6.333,
+          10.556,
+          14.778,
+          19,
+          23.222,
+          27.444,
+          31.667,
+          35.889
+        ]
+      },
+      {
+        "code": "canvas_overflow",
+        "severity": "info",
+        "time": 6.333,
+        "selector": "p.p0-sub",
+        "message": "Text extends outside the composition canvas.",
+        "rect": {
+          "left": -1810,
+          "top": 649,
+          "right": -1530,
+          "bottom": 689,
+          "width": 280,
+          "height": 40
+        },
+        "containerSelector": "#root",
+        "text": "它们本该在一条线上。",
+        "fixHint": "Move the text inward, reduce its size, or mark intentional off-canvas animation with data-layout-allow-overflow.",
+        "containerRect": {
+          "left": 0,
+          "top": 0,
+          "right": 1920,
+          "bottom": 1080,
+          "width": 1920,
+          "height": 1080
+        },
+        "overflow": {
+          "left": 1810
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": -1810,
+          "y": 649,
+          "width": 280,
+          "height": 40
+        },
+        "firstSeen": 6.333,
+        "lastSeen": 35.889,
+        "occurrences": 8,
+        "heldMs": 0,
+        "times": [
+          6.333,
+          10.556,
+          14.778,
+          19,
+          23.222,
+          27.444,
+          31.667,
+          35.889
+        ]
+      },
+      {
+        "code": "canvas_overflow",
+        "severity": "info",
+        "time": 6.333,
+        "selector": "#p0 > div:nth-of-type(2)",
+        "message": "Text extends outside the composition canvas.",
+        "rect": {
+          "left": -897.83,
+          "top": 314.19,
+          "right": -812.17,
+          "bottom": 357.81,
+          "width": 85.66,
+          "height": 43.62
+        },
+        "containerSelector": "#root",
+        "text": "找选题",
+        "fixHint": "Move the text inward, reduce its size, or mark intentional off-canvas animation with data-layout-allow-overflow.",
+        "containerRect": {
+          "left": 0,
+          "top": 0,
+          "right": 1920,
+          "bottom": 1080,
+          "width": 1920,
+          "height": 1080
+        },
+        "overflow": {
+          "left": 897.83
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": -897.83,
+          "y": 314.19,
+          "width": 85.66,
+          "height": 43.62
+        },
+        "firstSeen": 6.333,
+        "lastSeen": 35.889,
+        "occurrences": 8,
+        "heldMs": 0,
+        "times": [
+          6.333,
+          10.556,
+          14.778,
+          19,
+          23.222,
+          27.444,
+          31.667,
+          35.889
+        ]
+      },
+      {
+        "code": "canvas_overflow",
+        "severity": "info",
+        "time": 6.333,
+        "selector": "#p0 > div:nth-of-type(3)",
+        "message": "Text extends outside the composition canvas.",
+        "rect": {
+          "left": -607.54,
+          "top": 250.84,
+          "right": -522.46,
+          "bottom": 293.16,
+          "width": 85.08,
+          "height": 42.32
+        },
+        "containerSelector": "#root",
+        "text": "写文稿",
+        "fixHint": "Move the text inward, reduce its size, or mark intentional off-canvas animation with data-layout-allow-overflow.",
+        "containerRect": {
+          "left": 0,
+          "top": 0,
+          "right": 1920,
+          "bottom": 1080,
+          "width": 1920,
+          "height": 1080
+        },
+        "overflow": {
+          "left": 607.54
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": -607.54,
+          "y": 250.84,
+          "width": 85.08,
+          "height": 42.32
+        },
+        "firstSeen": 6.333,
+        "lastSeen": 35.889,
+        "occurrences": 8,
+        "heldMs": 0,
+        "times": [
+          6.333,
+          10.556,
+          14.778,
+          19,
+          23.222,
+          27.444,
+          31.667,
+          35.889
+        ]
+      },
+      {
+        "code": "canvas_overflow",
+        "severity": "info",
+        "time": 6.333,
+        "selector": "#p0 > div:nth-of-type(4)",
+        "message": "Text extends outside the composition canvas.",
+        "rect": {
+          "left": -337.41,
+          "top": 345.12,
+          "right": -252.59,
+          "bottom": 386.88,
+          "width": 84.82,
+          "height": 41.76
+        },
+        "containerSelector": "#root",
+        "text": "做配图",
+        "fixHint": "Move the text inward, reduce its size, or mark intentional off-canvas animation with data-layout-allow-overflow.",
+        "containerRect": {
+          "left": 0,
+          "top": 0,
+          "right": 1920,
+          "bottom": 1080,
+          "width": 1920,
+          "height": 1080
+        },
+        "overflow": {
+          "left": 337.41
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": -337.41,
+          "y": 345.12,
+          "width": 84.82,
+          "height": 41.76
+        },
+        "firstSeen": 6.333,
+        "lastSeen": 35.889,
+        "occurrences": 8,
+        "heldMs": 0,
+        "times": [
+          6.333,
+          10.556,
+          14.778,
+          19,
+          23.222,
+          27.444,
+          31.667,
+          35.889
+        ]
+      },
+      {
+        "code": "canvas_overflow",
+        "severity": "info",
+        "time": 6.333,
+        "selector": "#p0 > div:nth-of-type(5)",
+        "message": "Text extends outside the composition canvas.",
+        "rect": {
+          "left": -827.67,
+          "top": 614.55,
+          "right": -742.33,
+          "bottom": 657.45,
+          "width": 85.34,
+          "height": 42.9
+        },
+        "containerSelector": "#root",
+        "text": "拼排版",
+        "fixHint": "Move the text inward, reduce its size, or mark intentional off-canvas animation with data-layout-allow-overflow.",
+        "containerRect": {
+          "left": 0,
+          "top": 0,
+          "right": 1920,
+          "bottom": 1080,
+          "width": 1920,
+          "height": 1080
+        },
+        "overflow": {
+          "left": 827.67
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": -827.67,
+          "y": 614.55,
+          "width": 85.34,
+          "height": 42.9
+        },
+        "firstSeen": 6.333,
+        "lastSeen": 35.889,
+        "occurrences": 8,
+        "heldMs": 0,
+        "times": [
+          6.333,
+          10.556,
+          14.778,
+          19,
+          23.222,
+          27.444,
+          31.667,
+          35.889
+        ]
+      },
+      {
+        "code": "canvas_overflow",
+        "severity": "info",
+        "time": 6.333,
+        "selector": "#p0 > div:nth-of-type(6)",
+        "message": "Text extends outside the composition canvas.",
+        "rect": {
+          "left": -537.54,
+          "top": 694.84,
+          "right": -452.46,
+          "bottom": 737.16,
+          "width": 85.08,
+          "height": 42.32
+        },
+        "containerSelector": "#root",
+        "text": "盯发布",
+        "fixHint": "Move the text inward, reduce its size, or mark intentional off-canvas animation with data-layout-allow-overflow.",
+        "containerRect": {
+          "left": 0,
+          "top": 0,
+          "right": 1920,
+          "bottom": 1080,
+          "width": 1920,
+          "height": 1080
+        },
+        "overflow": {
+          "left": 537.54
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": -537.54,
+          "y": 694.84,
+          "width": 85.08,
+          "height": 42.32
+        },
+        "firstSeen": 6.333,
+        "lastSeen": 35.889,
+        "occurrences": 8,
+        "heldMs": 0,
+        "times": [
+          6.333,
+          10.556,
+          14.778,
+          19,
+          23.222,
+          27.444,
+          31.667,
+          35.889
+        ]
+      },
+      {
+        "code": "canvas_overflow",
+        "severity": "info",
+        "time": 6.333,
+        "selector": "#p0 > div:nth-of-type(7)",
+        "message": "Text extends outside the composition canvas.",
+        "rect": {
+          "left": -277.8,
+          "top": 604.26,
+          "right": -192.2,
+          "bottom": 647.74,
+          "width": 85.6,
+          "height": 43.48
+        },
+        "containerSelector": "#root",
+        "text": "收数据",
+        "fixHint": "Move the text inward, reduce its size, or mark intentional off-canvas animation with data-layout-allow-overflow.",
+        "containerRect": {
+          "left": 0,
+          "top": 0,
+          "right": 1920,
+          "bottom": 1080,
+          "width": 1920,
+          "height": 1080
+        },
+        "overflow": {
+          "left": 277.8
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": -277.8,
+          "y": 604.26,
+          "width": 85.6,
+          "height": 43.48
+        },
+        "firstSeen": 6.333,
+        "lastSeen": 35.889,
+        "occurrences": 8,
+        "heldMs": 0,
+        "times": [
+          6.333,
+          10.556,
+          14.778,
+          19,
+          23.222,
+          27.444,
+          31.667,
+          35.889
+        ]
+      },
+      {
+        "code": "canvas_overflow",
+        "severity": "info",
+        "time": 10.556,
+        "selector": "#p1 > div:nth-of-type(1) > div:nth-of-type(1)",
+        "message": "Text extends outside the composition canvas.",
+        "rect": {
+          "left": -36.63,
+          "top": 303,
+          "right": 110.96,
+          "bottom": 343,
+          "width": 147.59,
+          "height": 40
+        },
+        "containerSelector": "#root",
+        "text": "站 1 · 选题",
+        "fixHint": "Move the text inward, reduce its size, or mark intentional off-canvas animation with data-layout-allow-overflow.",
+        "containerRect": {
+          "left": 0,
+          "top": 0,
+          "right": 1920,
+          "bottom": 1080,
+          "width": 1920,
+          "height": 1080
+        },
+        "overflow": {
+          "left": 36.63
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": -36.63,
+          "y": 303,
+          "width": 147.59,
+          "height": 40
+        },
+        "firstSeen": 10.556,
+        "lastSeen": 35.889,
+        "occurrences": 7,
+        "heldMs": 0,
+        "times": [
+          10.556,
+          14.778,
+          19,
+          23.222,
+          27.444,
+          31.667,
+          35.889
+        ]
+      },
+      {
+        "code": "text_box_overflow",
+        "severity": "info",
+        "time": 10.556,
+        "selector": "#p1 > div:nth-of-type(1) > h2:nth-of-type(1)",
+        "message": "Text extends outside its nearest visual/container box.",
+        "rect": {
+          "left": -79.63,
+          "top": 398,
+          "right": 355.98,
+          "bottom": 483,
+          "width": 435.61,
+          "height": 85
+        },
+        "containerSelector": "#root",
+        "text": "先把题找对",
+        "fixHint": "Text is 436px x 85px inside 1920px x 1080px and overflows by up to 80px; widen the container to at least ~2000px, or allow wrapping with max-width/fitTextFontSize.",
+        "containerRect": {
+          "left": 0,
+          "top": 0,
+          "right": 1920,
+          "bottom": 1080,
+          "width": 1920,
+          "height": 1080
+        },
+        "overflow": {
+          "left": 79.63
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": -79.63,
+          "y": 398,
+          "width": 435.61,
+          "height": 85
+        },
+        "firstSeen": 10.556,
+        "lastSeen": 10.556,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          10.556
+        ]
+      },
+      {
+        "code": "canvas_overflow",
+        "severity": "info",
+        "time": 10.556,
+        "selector": "#p1 > div:nth-of-type(1) > h2:nth-of-type(1)",
+        "message": "Text extends outside the composition canvas.",
+        "rect": {
+          "left": -79.63,
+          "top": 372,
+          "right": 355.98,
+          "bottom": 499,
+          "width": 435.61,
+          "height": 127
+        },
+        "containerSelector": "#root",
+        "text": "先把题找对",
+        "fixHint": "Move the text inward, reduce its size, or mark intentional off-canvas animation with data-layout-allow-overflow.",
+        "containerRect": {
+          "left": 0,
+          "top": 0,
+          "right": 1920,
+          "bottom": 1080,
+          "width": 1920,
+          "height": 1080
+        },
+        "overflow": {
+          "left": 79.63
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": -79.63,
+          "y": 372,
+          "width": 435.61,
+          "height": 127
+        },
+        "firstSeen": 10.556,
+        "lastSeen": 35.889,
+        "occurrences": 7,
+        "heldMs": 0,
+        "times": [
+          10.556,
+          14.778,
+          19,
+          23.222,
+          27.444,
+          31.667,
+          35.889
+        ]
+      },
+      {
+        "code": "text_box_overflow",
+        "severity": "info",
+        "time": 10.556,
+        "selector": "#p1 > div:nth-of-type(1) > p:nth-of-type(1)",
+        "message": "Text extends outside its nearest visual/container box.",
+        "rect": {
+          "left": -79.63,
+          "top": 526.83,
+          "right": 536.46,
+          "bottom": 601.42,
+          "width": 616.09,
+          "height": 74.59
+        },
+        "containerSelector": "#root",
+        "text": "全网热文 5 分钟扫完，热度、摘要、竞争度自动进池，重复题直接拦下。",
+        "fixHint": "Text is 616px x 75px inside 1920px x 1080px and overflows by up to 80px; widen the container to at least ~2000px, or allow wrapping with max-width/fitTextFontSize.",
+        "containerRect": {
+          "left": 0,
+          "top": 0,
+          "right": 1920,
+          "bottom": 1080,
+          "width": 1920,
+          "height": 1080
+        },
+        "overflow": {
+          "left": 79.63
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": -79.63,
+          "y": 526.83,
+          "width": 616.09,
+          "height": 74.59
+        },
+        "firstSeen": 10.556,
+        "lastSeen": 10.556,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          10.556
+        ]
+      },
+      {
+        "code": "canvas_overflow",
+        "severity": "info",
+        "time": 10.556,
+        "selector": "#p1 > div:nth-of-type(1) > p:nth-of-type(1)",
+        "message": "Text extends outside the composition canvas.",
+        "rect": {
+          "left": -79.63,
+          "top": 518.83,
+          "right": 536.46,
+          "bottom": 606.42,
+          "width": 616.09,
+          "height": 87.59
+        },
+        "containerSelector": "#root",
+        "text": "全网热文 5 分钟扫完，热度、摘要、竞争度自动进池，重复题直接拦下。",
+        "fixHint": "Move the text inward, reduce its size, or mark intentional off-canvas animation with data-layout-allow-overflow.",
+        "containerRect": {
+          "left": 0,
+          "top": 0,
+          "right": 1920,
+          "bottom": 1080,
+          "width": 1920,
+          "height": 1080
+        },
+        "overflow": {
+          "left": 79.63
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": -79.63,
+          "y": 518.83,
+          "width": 616.09,
+          "height": 87.59
+        },
+        "firstSeen": 10.556,
+        "lastSeen": 35.889,
+        "occurrences": 7,
+        "heldMs": 0,
+        "times": [
+          10.556,
+          14.778,
+          19,
+          23.222,
+          27.444,
+          31.667,
+          35.889
+        ]
+      },
+      {
+        "code": "canvas_overflow",
+        "severity": "info",
+        "time": 19,
+        "selector": "#p2 > div:nth-of-type(1) > div:nth-of-type(1)",
+        "message": "Text extends outside the composition canvas.",
+        "rect": {
+          "left": -1767,
+          "top": 303,
+          "right": -1619.41,
+          "bottom": 343,
+          "width": 147.59,
+          "height": 40
+        },
+        "containerSelector": "#root",
+        "text": "站 2 · 成稿",
+        "fixHint": "Move the text inward, reduce its size, or mark intentional off-canvas animation with data-layout-allow-overflow.",
+        "containerRect": {
+          "left": 0,
+          "top": 0,
+          "right": 1920,
+          "bottom": 1080,
+          "width": 1920,
+          "height": 1080
+        },
+        "overflow": {
+          "left": 1767
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": -1767,
+          "y": 303,
+          "width": 147.59,
+          "height": 40
+        },
+        "firstSeen": 19,
+        "lastSeen": 35.889,
+        "occurrences": 5,
+        "heldMs": 0,
+        "times": [
+          19,
+          23.222,
+          27.444,
+          31.667,
+          35.889
+        ]
+      },
+      {
+        "code": "canvas_overflow",
+        "severity": "info",
+        "time": 19,
+        "selector": "#p2 > div:nth-of-type(1) > h2:nth-of-type(1)",
+        "message": "Text extends outside the composition canvas.",
+        "rect": {
+          "left": -1810,
+          "top": 372,
+          "right": -1287.27,
+          "bottom": 499,
+          "width": 522.73,
+          "height": 127
+        },
+        "containerSelector": "#root",
+        "text": "一段需求出稿",
+        "fixHint": "Move the text inward, reduce its size, or mark intentional off-canvas animation with data-layout-allow-overflow.",
+        "containerRect": {
+          "left": 0,
+          "top": 0,
+          "right": 1920,
+          "bottom": 1080,
+          "width": 1920,
+          "height": 1080
+        },
+        "overflow": {
+          "left": 1810
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": -1810,
+          "y": 372,
+          "width": 522.73,
+          "height": 127
+        },
+        "firstSeen": 19,
+        "lastSeen": 35.889,
+        "occurrences": 5,
+        "heldMs": 0,
+        "times": [
+          19,
+          23.222,
+          27.444,
+          31.667,
+          35.889
+        ]
+      },
+      {
+        "code": "canvas_overflow",
+        "severity": "info",
+        "time": 19,
+        "selector": "#p2 > div:nth-of-type(1) > p:nth-of-type(1)",
+        "message": "Text extends outside the composition canvas.",
+        "rect": {
+          "left": -1810,
+          "top": 518.83,
+          "right": -1172.19,
+          "bottom": 606.42,
+          "width": 637.81,
+          "height": 87.59
+        },
+        "containerSelector": "#root",
+        "text": "说清场景和受众就行：9 种平台语气任选，夸大承诺实时拦截。",
+        "fixHint": "Move the text inward, reduce its size, or mark intentional off-canvas animation with data-layout-allow-overflow.",
+        "containerRect": {
+          "left": 0,
+          "top": 0,
+          "right": 1920,
+          "bottom": 1080,
+          "width": 1920,
+          "height": 1080
+        },
+        "overflow": {
+          "left": 1810
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": -1810,
+          "y": 518.83,
+          "width": 637.81,
+          "height": 87.59
+        },
+        "firstSeen": 19,
+        "lastSeen": 35.889,
+        "occurrences": 5,
+        "heldMs": 0,
+        "times": [
+          19,
+          23.222,
+          27.444,
+          31.667,
+          35.889
+        ]
+      },
+      {
+        "code": "canvas_overflow",
+        "severity": "info",
+        "time": 23.222,
+        "selector": "#p3 > div:nth-of-type(1) > div:nth-of-type(1)",
+        "message": "Text extends outside the composition canvas.",
+        "rect": {
+          "left": -1767,
+          "top": 303,
+          "right": -1619.41,
+          "bottom": 343,
+          "width": 147.59,
+          "height": 40
+        },
+        "containerSelector": "#root",
+        "text": "站 3 · 配图",
+        "fixHint": "Move the text inward, reduce its size, or mark intentional off-canvas animation with data-layout-allow-overflow.",
+        "containerRect": {
+          "left": 0,
+          "top": 0,
+          "right": 1920,
+          "bottom": 1080,
+          "width": 1920,
+          "height": 1080
+        },
+        "overflow": {
+          "left": 1767
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": -1767,
+          "y": 303,
+          "width": 147.59,
+          "height": 40
+        },
+        "firstSeen": 23.222,
+        "lastSeen": 35.889,
+        "occurrences": 4,
+        "heldMs": 0,
+        "times": [
+          23.222,
+          27.444,
+          31.667,
+          35.889
+        ]
+      },
+      {
+        "code": "canvas_overflow",
+        "severity": "info",
+        "time": 23.222,
+        "selector": "#p3 > div:nth-of-type(1) > h2:nth-of-type(1)",
+        "message": "Text extends outside the composition canvas.",
+        "rect": {
+          "left": -1810,
+          "top": 372,
+          "right": -1287.27,
+          "bottom": 602.83,
+          "width": 522.73,
+          "height": 230.83
+        },
+        "containerSelector": "#root",
+        "text": "封面与内页，一次成型",
+        "fixHint": "Move the text inward, reduce its size, or mark intentional off-canvas animation with data-layout-allow-overflow.",
+        "containerRect": {
+          "left": 0,
+          "top": 0,
+          "right": 1920,
+          "bottom": 1080,
+          "width": 1920,
+          "height": 1080
+        },
+        "overflow": {
+          "left": 1810
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": -1810,
+          "y": 372,
+          "width": 522.73,
+          "height": 230.83
+        },
+        "firstSeen": 23.222,
+        "lastSeen": 35.889,
+        "occurrences": 4,
+        "heldMs": 0,
+        "times": [
+          23.222,
+          27.444,
+          31.667,
+          35.889
+        ]
+      },
+      {
+        "code": "canvas_overflow",
+        "severity": "info",
+        "time": 23.222,
+        "selector": "#p3 > div:nth-of-type(1) > p:nth-of-type(1)",
+        "message": "Text extends outside the composition canvas.",
+        "rect": {
+          "left": -1810,
+          "top": 622.66,
+          "right": -1166,
+          "bottom": 662.66,
+          "width": 644,
+          "height": 40
+        },
+        "containerSelector": "#root",
+        "text": "选模板、换配色、套标题，批量出图前自动查撞款。",
+        "fixHint": "Move the text inward, reduce its size, or mark intentional off-canvas animation with data-layout-allow-overflow.",
+        "containerRect": {
+          "left": 0,
+          "top": 0,
+          "right": 1920,
+          "bottom": 1080,
+          "width": 1920,
+          "height": 1080
+        },
+        "overflow": {
+          "left": 1810
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": -1810,
+          "y": 622.66,
+          "width": 644,
+          "height": 40
+        },
+        "firstSeen": 23.222,
+        "lastSeen": 35.889,
+        "occurrences": 4,
+        "heldMs": 0,
+        "times": [
+          23.222,
+          27.444,
+          31.667,
+          35.889
+        ]
+      },
+      {
+        "code": "canvas_overflow",
+        "severity": "info",
+        "time": 27.444,
+        "selector": "#p4 > div:nth-of-type(1) > div:nth-of-type(1)",
+        "message": "Text extends outside the composition canvas.",
+        "rect": {
+          "left": -388.6,
+          "top": 303,
+          "right": -241.01,
+          "bottom": 343,
+          "width": 147.59,
+          "height": 40
+        },
+        "containerSelector": "#root",
+        "text": "站 4 · 预览",
+        "fixHint": "Move the text inward, reduce its size, or mark intentional off-canvas animation with data-layout-allow-overflow.",
+        "containerRect": {
+          "left": 0,
+          "top": 0,
+          "right": 1920,
+          "bottom": 1080,
+          "width": 1920,
+          "height": 1080
+        },
+        "overflow": {
+          "left": 388.6
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": -388.6,
+          "y": 303,
+          "width": 147.59,
+          "height": 40
+        },
+        "firstSeen": 27.444,
+        "lastSeen": 35.889,
+        "occurrences": 3,
+        "heldMs": 0,
+        "times": [
+          27.444,
+          31.667,
+          35.889
+        ]
+      },
+      {
+        "code": "text_box_overflow",
+        "severity": "info",
+        "time": 27.444,
+        "selector": "#p4 > div:nth-of-type(1) > h2:nth-of-type(1)",
+        "message": "Text extends outside its nearest visual/container box.",
+        "rect": {
+          "left": -431.6,
+          "top": 398,
+          "right": 91.13,
+          "bottom": 483,
+          "width": 522.73,
+          "height": 85
+        },
+        "containerSelector": "#root",
+        "text": "像真机一样看",
+        "fixHint": "Text is 523px x 85px inside 1920px x 1080px and overflows by up to 432px; widen the container to at least ~2352px, or allow wrapping with max-width/fitTextFontSize.",
+        "containerRect": {
+          "left": 0,
+          "top": 0,
+          "right": 1920,
+          "bottom": 1080,
+          "width": 1920,
+          "height": 1080
+        },
+        "overflow": {
+          "left": 431.6
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": -431.6,
+          "y": 398,
+          "width": 522.73,
+          "height": 85
+        },
+        "firstSeen": 27.444,
+        "lastSeen": 27.444,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          27.444
+        ]
+      },
+      {
+        "code": "canvas_overflow",
+        "severity": "info",
+        "time": 27.444,
+        "selector": "#p4 > div:nth-of-type(1) > h2:nth-of-type(1)",
+        "message": "Text extends outside the composition canvas.",
+        "rect": {
+          "left": -431.6,
+          "top": 372,
+          "right": 91.13,
+          "bottom": 499,
+          "width": 522.73,
+          "height": 127
+        },
+        "containerSelector": "#root",
+        "text": "像真机一样看",
+        "fixHint": "Move the text inward, reduce its size, or mark intentional off-canvas animation with data-layout-allow-overflow.",
+        "containerRect": {
+          "left": 0,
+          "top": 0,
+          "right": 1920,
+          "bottom": 1080,
+          "width": 1920,
+          "height": 1080
+        },
+        "overflow": {
+          "left": 431.6
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": -431.6,
+          "y": 372,
+          "width": 522.73,
+          "height": 127
+        },
+        "firstSeen": 27.444,
+        "lastSeen": 35.889,
+        "occurrences": 3,
+        "heldMs": 0,
+        "times": [
+          27.444,
+          31.667,
+          35.889
+        ]
+      },
+      {
+        "code": "text_box_overflow",
+        "severity": "info",
+        "time": 27.444,
+        "selector": "#p4 > div:nth-of-type(1) > p:nth-of-type(1)",
+        "message": "Text extends outside its nearest visual/container box.",
+        "rect": {
+          "left": -431.6,
+          "top": 526.83,
+          "right": 212.4,
+          "bottom": 553.83,
+          "width": 644,
+          "height": 27
+        },
+        "containerSelector": "#root",
+        "text": "小红书、抖音、公众号三端同屏，改一个字，三端即时刷新。",
+        "fixHint": "Text is 644px x 27px inside 1920px x 1080px and overflows by up to 432px; widen the container to at least ~2352px, or allow wrapping with max-width/fitTextFontSize.",
+        "containerRect": {
+          "left": 0,
+          "top": 0,
+          "right": 1920,
+          "bottom": 1080,
+          "width": 1920,
+          "height": 1080
+        },
+        "overflow": {
+          "left": 431.6
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": -431.6,
+          "y": 526.83,
+          "width": 644,
+          "height": 27
+        },
+        "firstSeen": 27.444,
+        "lastSeen": 27.444,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          27.444
+        ]
+      },
+      {
+        "code": "canvas_overflow",
+        "severity": "info",
+        "time": 27.444,
+        "selector": "#p4 > div:nth-of-type(1) > p:nth-of-type(1)",
+        "message": "Text extends outside the composition canvas.",
+        "rect": {
+          "left": -431.6,
+          "top": 518.83,
+          "right": 212.4,
+          "bottom": 606.42,
+          "width": 644,
+          "height": 87.59
+        },
+        "containerSelector": "#root",
+        "text": "小红书、抖音、公众号三端同屏，改一个字，三端即时刷新。",
+        "fixHint": "Move the text inward, reduce its size, or mark intentional off-canvas animation with data-layout-allow-overflow.",
+        "containerRect": {
+          "left": 0,
+          "top": 0,
+          "right": 1920,
+          "bottom": 1080,
+          "width": 1920,
+          "height": 1080
+        },
+        "overflow": {
+          "left": 431.6
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": -431.6,
+          "y": 518.83,
+          "width": 644,
+          "height": 87.59
+        },
+        "firstSeen": 27.444,
+        "lastSeen": 35.889,
+        "occurrences": 3,
+        "heldMs": 0,
+        "times": [
+          27.444,
+          31.667,
+          35.889
+        ]
+      },
+      {
+        "code": "canvas_overflow",
+        "severity": "info",
+        "time": 35.889,
+        "selector": "#p5 > div:nth-of-type(1) > div:nth-of-type(1)",
+        "message": "Text extends outside the composition canvas.",
+        "rect": {
+          "left": -1767,
+          "top": 303,
+          "right": -1619.41,
+          "bottom": 343,
+          "width": 147.59,
+          "height": 40
+        },
+        "containerSelector": "#root",
+        "text": "站 5 · 发布",
+        "fixHint": "Move the text inward, reduce its size, or mark intentional off-canvas animation with data-layout-allow-overflow.",
+        "containerRect": {
+          "left": 0,
+          "top": 0,
+          "right": 1920,
+          "bottom": 1080,
+          "width": 1920,
+          "height": 1080
+        },
+        "overflow": {
+          "left": 1767
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": -1767,
+          "y": 303,
+          "width": 147.59,
+          "height": 40
+        },
+        "firstSeen": 35.889,
+        "lastSeen": 35.889,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          35.889
+        ]
+      },
+      {
+        "code": "canvas_overflow",
+        "severity": "info",
+        "time": 35.889,
+        "selector": "#p5 > div:nth-of-type(1) > h2:nth-of-type(1)",
+        "message": "Text extends outside the composition canvas.",
+        "rect": {
+          "left": -1810,
+          "top": 372,
+          "right": -1200.16,
+          "bottom": 499,
+          "width": 609.84,
+          "height": 127
+        },
+        "containerSelector": "#root",
+        "text": "排队，然后收数",
+        "fixHint": "Move the text inward, reduce its size, or mark intentional off-canvas animation with data-layout-allow-overflow.",
+        "containerRect": {
+          "left": 0,
+          "top": 0,
+          "right": 1920,
+          "bottom": 1080,
+          "width": 1920,
+          "height": 1080
+        },
+        "overflow": {
+          "left": 1810
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": -1810,
+          "y": 372,
+          "width": 609.84,
+          "height": 127
+        },
+        "firstSeen": 35.889,
+        "lastSeen": 35.889,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          35.889
+        ]
+      },
+      {
+        "code": "canvas_overflow",
+        "severity": "info",
+        "time": 35.889,
+        "selector": "#p5 > div:nth-of-type(1) > p:nth-of-type(1)",
+        "message": "Text extends outside the composition canvas.",
+        "rect": {
+          "left": -1810,
+          "top": 518.83,
+          "right": -1172.19,
+          "bottom": 606.42,
+          "width": 637.81,
+          "height": 87.59
+        },
+        "containerSelector": "#root",
+        "text": "9 个账号错峰轮发，失败自动退避重试，数据回流看板。",
+        "fixHint": "Move the text inward, reduce its size, or mark intentional off-canvas animation with data-layout-allow-overflow.",
+        "containerRect": {
+          "left": 0,
+          "top": 0,
+          "right": 1920,
+          "bottom": 1080,
+          "width": 1920,
+          "height": 1080
+        },
+        "overflow": {
+          "left": 1810
+        },
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": -1810,
+          "y": 518.83,
+          "width": 637.81,
+          "height": 87.59
+        },
+        "firstSeen": 35.889,
+        "lastSeen": 35.889,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          35.889
+        ]
+      }
+    ],
+    "duration": 38,
+    "samples": [
+      2.111,
+      6.333,
+      10.556,
+      14.778,
+      19,
+      23.222,
+      27.444,
+      31.667,
+      35.889
+    ],
+    "transitionSamples": [],
+    "transitionSamplesDropped": 0,
+    "tolerance": 2,
+    "totalIssueCount": 32,
+    "truncated": false,
+    "faceCheck": {
+      "ran": true,
+      "candidates": 0,
+      "faces": 0
+    }
+  },
+  "motion": {
+    "ok": true,
+    "errorCount": 0,
+    "warningCount": 0,
+    "infoCount": 0,
+    "findings": [],
+    "enabled": false,
+    "samples": 0
+  },
+  "contrast": {
+    "ok": true,
+    "errorCount": 0,
+    "warningCount": 0,
+    "infoCount": 0,
+    "findings": [],
+    "enabled": true,
+    "samples": [
+      2.111,
+      10.556,
+      19,
+      27.444,
+      35.889
+    ],
+    "checked": 44,
+    "passed": 44
+  },
+  "craft": {
+    "ok": true,
+    "errorCount": 0,
+    "warningCount": 6,
+    "infoCount": 0,
+    "findings": [
+      {
+        "code": "line_unread",
+        "severity": "warning",
+        "message": "\"站 1 · 选题 先把题找对 全网热文 5 分钟扫完，热度、摘要、竞争度自动进池，重复题直接拦下。 今日新增 23...\" (39 words) is on screen 4.83 s (±0.01 s), under its 9.15 s floor: hold it about 0.5 s + 0.3 s a word (12.20 s here) before it leaves or changes; see references/motion.md.",
+        "text": "站 1 · 选题 先把题找对 全网热文 5 分钟扫完，热度、摘要、竞争度自动进池，重复题直接拦下。 今日新增 23 个候选 · 自动去重 6 条",
+        "selector": "#p1 > div:nth-of-type(1)",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 153,
+          "y": 307.34,
+          "width": 147.59000000000003,
+          "height": 40
+        },
+        "time": 5.773,
+        "words": 39,
+        "seconds": 4.828,
+        "floorSeconds": 9.15,
+        "measured": [
+          {
+            "time": 5.5,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 5.625,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 5.75,
+            "opacity": 0.32,
+            "heightPx": 40
+          },
+          {
+            "time": 5.875,
+            "opacity": 0.86,
+            "heightPx": 40
+          },
+          {
+            "time": 6,
+            "opacity": 0.98,
+            "heightPx": 40
+          },
+          {
+            "time": 6.125,
+            "opacity": 1,
+            "heightPx": 40
+          },
+          {
+            "time": 6.25,
+            "opacity": 1,
+            "heightPx": 40
+          },
+          {
+            "time": 10.125,
+            "opacity": 1,
+            "heightPx": 40
+          },
+          {
+            "time": 10.25,
+            "opacity": 1,
+            "heightPx": 40
+          },
+          {
+            "time": 10.375,
+            "opacity": 1,
+            "heightPx": 40
+          },
+          {
+            "time": 10.5,
+            "opacity": 1,
+            "heightPx": 40
+          },
+          {
+            "time": 10.625,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 10.75,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 10.875,
+            "opacity": null,
+            "heightPx": null
+          }
+        ]
+      },
+      {
+        "code": "line_unread",
+        "severity": "warning",
+        "message": "\"全网热文 5 分钟扫完，热度、摘要、竞争度自动进池，重复题直接拦下。\" (21 words) is on screen 4.90 s (±0.01 s), under its 5.10 s floor: hold it about 0.5 s + 0.3 s a word (6.80 s here) before it leaves or changes; see references/motion.md.",
+        "text": "全网热文 5 分钟扫完，热度、摘要、竞争度自动进池，重复题直接拦下。",
+        "selector": "#p1 > div:nth-of-type(1) > p:nth-of-type(1)",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 110,
+          "y": 523.17,
+          "width": 616.09,
+          "height": 87.59000000000003
+        },
+        "time": 5.773,
+        "words": 21,
+        "seconds": 4.898,
+        "floorSeconds": 5.1,
+        "measured": [
+          {
+            "time": 5.5,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 5.625,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 5.75,
+            "opacity": 0.32,
+            "heightPx": 88
+          },
+          {
+            "time": 5.875,
+            "opacity": 0.86,
+            "heightPx": 88
+          },
+          {
+            "time": 6,
+            "opacity": 0.98,
+            "heightPx": 88
+          },
+          {
+            "time": 6.125,
+            "opacity": 1,
+            "heightPx": 88
+          },
+          {
+            "time": 6.25,
+            "opacity": 1,
+            "heightPx": 88
+          },
+          {
+            "time": 10.25,
+            "opacity": 1,
+            "heightPx": 88
+          },
+          {
+            "time": 10.375,
+            "opacity": 1,
+            "heightPx": 88
+          },
+          {
+            "time": 10.5,
+            "opacity": 1,
+            "heightPx": 88
+          },
+          {
+            "time": 10.625,
+            "opacity": 1,
+            "heightPx": 40
+          },
+          {
+            "time": 10.75,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 10.875,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 11,
+            "opacity": null,
+            "heightPx": null
+          }
+        ]
+      },
+      {
+        "code": "line_unread",
+        "severity": "warning",
+        "message": "\"站 2 · 成稿 一段需求出稿 说清场景和受众就行：9 种平台语气任选，夸大承诺实时拦截。 本篇 1,024 字 ...\" (35 words) is on screen 4.84 s (±0.01 s), under its 8.25 s floor: hold it about 0.5 s + 0.3 s a word (11.00 s here) before it leaves or changes; see references/motion.md.",
+        "text": "站 2 · 成稿 一段需求出稿 说清场景和受众就行：9 种平台语气任选，夸大承诺实时拦截。 本篇 1,024 字 · 合规检查 3/3 通过",
+        "selector": "#p2 > div:nth-of-type(1)",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 153,
+          "y": 316.99,
+          "width": 147.59000000000003,
+          "height": 40
+        },
+        "time": 11.367,
+        "words": 35,
+        "seconds": 4.836,
+        "floorSeconds": 8.25,
+        "measured": [
+          {
+            "time": 11,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 11.125,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 11.25,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 11.375,
+            "opacity": 0.53,
+            "heightPx": 40
+          },
+          {
+            "time": 11.5,
+            "opacity": 0.9,
+            "heightPx": 40
+          },
+          {
+            "time": 11.625,
+            "opacity": 0.98,
+            "heightPx": 40
+          },
+          {
+            "time": 11.75,
+            "opacity": 1,
+            "heightPx": 40
+          },
+          {
+            "time": 15.75,
+            "opacity": 1,
+            "heightPx": 40
+          },
+          {
+            "time": 15.875,
+            "opacity": 1,
+            "heightPx": 40
+          },
+          {
+            "time": 16,
+            "opacity": 1,
+            "heightPx": 40
+          },
+          {
+            "time": 16.125,
+            "opacity": 1,
+            "heightPx": 40
+          },
+          {
+            "time": 16.25,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 16.375,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 16.5,
+            "opacity": null,
+            "heightPx": null
+          }
+        ]
+      },
+      {
+        "code": "line_unread",
+        "severity": "warning",
+        "message": "\"站 3 · 配图 封面与内页， 一次成型 选模板、换配色、套标题，批量出图前自动查撞款。 模板 12 套 · 配色...\" (34 words) is on screen 4.84 s (±0.01 s), under its 8.02 s floor: hold it about 0.5 s + 0.3 s a word (10.70 s here) before it leaves or changes; see references/motion.md.",
+        "text": "站 3 · 配图 封面与内页， 一次成型 选模板、换配色、套标题，批量出图前自动查撞款。 模板 12 套 · 配色 8 组 · 平均 9 秒 / 张",
+        "selector": "#p3 > div:nth-of-type(1)",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 153,
+          "y": 312.55,
+          "width": 147.59000000000003,
+          "height": 40
+        },
+        "time": 16.969,
+        "words": 34,
+        "seconds": 4.836,
+        "floorSeconds": 8.025,
+        "measured": [
+          {
+            "time": 16.625,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 16.75,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 16.875,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 17,
+            "opacity": 0.68,
+            "heightPx": 40
+          },
+          {
+            "time": 17.125,
+            "opacity": 0.9,
+            "heightPx": 40
+          },
+          {
+            "time": 17.25,
+            "opacity": 0.99,
+            "heightPx": 40
+          },
+          {
+            "time": 17.375,
+            "opacity": 1,
+            "heightPx": 40
+          },
+          {
+            "time": 21.375,
+            "opacity": 1,
+            "heightPx": 40
+          },
+          {
+            "time": 21.5,
+            "opacity": 1,
+            "heightPx": 40
+          },
+          {
+            "time": 21.625,
+            "opacity": 1,
+            "heightPx": 40
+          },
+          {
+            "time": 21.75,
+            "opacity": 1,
+            "heightPx": 40
+          },
+          {
+            "time": 21.875,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 22,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 22.125,
+            "opacity": null,
+            "heightPx": null
+          }
+        ]
+      },
+      {
+        "code": "line_unread",
+        "severity": "warning",
+        "message": "\"站 4 · 预览 像真机一样看 小红书、抖音、公众号三端同屏，改一个字，三端即时刷新。 实时同步 · 0 秒延迟\" (33 words) is on screen 4.84 s (±0.01 s), under its 7.80 s floor: hold it about 0.5 s + 0.3 s a word (10.40 s here) before it leaves or changes; see references/motion.md.",
+        "text": "站 4 · 预览 像真机一样看 小红书、抖音、公众号三端同屏，改一个字，三端即时刷新。 实时同步 · 0 秒延迟",
+        "selector": "#p4 > div:nth-of-type(1)",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 153,
+          "y": 312.55,
+          "width": 147.59000000000003,
+          "height": 40
+        },
+        "time": 22.57,
+        "words": 33,
+        "seconds": 4.836,
+        "floorSeconds": 7.8,
+        "measured": [
+          {
+            "time": 22.25,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 22.375,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 22.5,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 22.625,
+            "opacity": 0.68,
+            "heightPx": 40
+          },
+          {
+            "time": 22.75,
+            "opacity": 0.94,
+            "heightPx": 40
+          },
+          {
+            "time": 22.875,
+            "opacity": 0.99,
+            "heightPx": 40
+          },
+          {
+            "time": 23,
+            "opacity": 1,
+            "heightPx": 40
+          },
+          {
+            "time": 27,
+            "opacity": 1,
+            "heightPx": 40
+          },
+          {
+            "time": 27.125,
+            "opacity": 1,
+            "heightPx": 40
+          },
+          {
+            "time": 27.25,
+            "opacity": 1,
+            "heightPx": 40
+          },
+          {
+            "time": 27.375,
+            "opacity": 1,
+            "heightPx": 40
+          },
+          {
+            "time": 27.5,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 27.625,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 27.75,
+            "opacity": null,
+            "heightPx": null
+          }
+        ]
+      },
+      {
+        "code": "line_unread",
+        "severity": "warning",
+        "message": "\"站 5 · 发布 排队，然后收数 9 个账号错峰轮发，失败自动退避重试，数据回流看板。 今日已发 12 篇 · 成...\" (31 words) is on screen 5.03 s (±0.01 s), under its 7.35 s floor: hold it about 0.5 s + 0.3 s a word (9.80 s here) before it leaves or changes; see references/motion.md.",
+        "text": "站 5 · 发布 排队，然后收数 9 个账号错峰轮发，失败自动退避重试，数据回流看板。 今日已发 12 篇 · 成功率 98%",
+        "selector": "#p5 > div:nth-of-type(1)",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 153,
+          "y": 309.48,
+          "width": 147.59000000000003,
+          "height": 40
+        },
+        "time": 28.172,
+        "words": 31,
+        "seconds": 5.031,
+        "floorSeconds": 7.35,
+        "measured": [
+          {
+            "time": 27.875,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 28,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 28.125,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 28.25,
+            "opacity": 0.78,
+            "heightPx": 40
+          },
+          {
+            "time": 28.375,
+            "opacity": 0.96,
+            "heightPx": 40
+          },
+          {
+            "time": 28.5,
+            "opacity": 1,
+            "heightPx": 40
+          },
+          {
+            "time": 28.625,
+            "opacity": 1,
+            "heightPx": 40
+          },
+          {
+            "time": 32.75,
+            "opacity": 1,
+            "heightPx": 40
+          },
+          {
+            "time": 32.875,
+            "opacity": 1,
+            "heightPx": 40
+          },
+          {
+            "time": 33,
+            "opacity": 1,
+            "heightPx": 40
+          },
+          {
+            "time": 33.125,
+            "opacity": 1,
+            "heightPx": 40
+          },
+          {
+            "time": 33.25,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 33.375,
+            "opacity": null,
+            "heightPx": null
+          },
+          {
+            "time": 33.5,
+            "opacity": null,
+            "heightPx": null
+          }
+        ]
+      }
+    ],
+    "enabled": true,
+    "step": 0.125,
+    "samples": 304
+  },
+  "audio": {
+    "ok": true,
+    "errorCount": 0,
+    "warningCount": 0,
+    "infoCount": 0,
+    "findings": []
+  },
+  "hdr": {
+    "autoPromotion": null,
+    "inspection": "available"
+  },
+  "snapshots": {
+    "enabled": false,
+    "files": [],
+    "times": [],
+    "findingFiles": []
+  }
+}

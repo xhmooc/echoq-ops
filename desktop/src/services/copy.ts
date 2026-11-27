@@ -1,4 +1,4 @@
-/** 文案生成与洗稿：Node 版先走本地离线模板，保证无网络也可用。 */
+/** 文案生成与洗稿：优先调云端模型，未登录/失败时回落本地离线模板。 */
 import {
   appendTopics,
   complianceIssues,
@@ -8,6 +8,7 @@ import {
 } from "../core/contentText";
 import { DEFAULT_PLATFORM, normalizePlatform, platformLabel, specOf } from "../core/platform";
 import { getSetting } from "../core/settings";
+import { blockedReason, chatCompletion } from "./cloud";
 import { markdownToHtml } from "./richtext";
 
 function sentences(desc: string): string[] {
@@ -181,6 +182,117 @@ export function generateCopy(
     product: options.product === null || options.product === undefined ? Boolean(topic.product) : options.product,
     platform: options.platform,
   });
+}
+
+/** 调云端模型生成文案；未登录或失败时保留离线结果，并返回可读原因供前端提示。 */
+export async function generateCopyWithLlm(
+  brief: string,
+  options: { topic?: string; tone?: string; tags?: boolean; product?: boolean; platform?: string } = {}
+): Promise<CopyResult> {
+  const base = generateFromBrief(brief, options);
+  const blocked = blockedReason("llm");
+  if (blocked) {
+    return { ...base, llm_error: `${blocked}；已用离线模板生成`, retryable: true };
+  }
+  let content = "";
+  try {
+    content = await chatCompletion(
+      [
+        {
+          role: "system",
+          content: "你是资深中文自媒体编辑。只输出 JSON，不要 Markdown 代码块，不要解释。",
+        },
+        { role: "user", content: buildLlmPrompt(base, brief, options) },
+      ],
+      {
+        maxTokens: base.platform === "wechat_mp" ? 3000 : 1500,
+        temperature: 0.85,
+        timeoutMs: 45_000,
+      }
+    );
+  } catch (error) {
+    return {
+      ...base,
+      llm_error: `模型生成失败：${error instanceof Error ? error.message : String(error)}；已用离线模板`,
+      retryable: true,
+    };
+  }
+  const parsed = parseModelJson(content);
+  if (!parsed.body) {
+    return {
+      ...base,
+      llm_error: "模型没有返回有效正文，已用离线模板生成，可稍后重试",
+      retryable: true,
+    };
+  }
+  const spec = specOf(base.platform);
+  const seed = String(options.topic || "").trim() || sentences(brief)[0] || "今天想聊一件事";
+  const title = normalizeTitle(parsed.title || base.title, seed, spec.title_max);
+  const topics =
+    options.tags === false
+      ? []
+      : normalizeTopics(
+          parsed.tags.length ? parsed.tags : base.topics,
+          options.topic || "",
+          base.platform === "wechat_mp" ? 3 : 6
+        );
+  const body = options.tags === false ? parsed.body : appendTopics(parsed.body, topics, base.platform);
+  const finalDesc = normalizeDesc(body, topics, spec.desc_max, base.platform);
+  return {
+    ...base,
+    title,
+    desc: finalDesc,
+    topics,
+    body_md: base.platform === "wechat_mp" ? parsed.body : "",
+    body_html: base.platform === "wechat_mp" ? markdownToHtml(parsed.body) : "",
+    engine: "llm",
+    raw: parsed.body,
+    compliance: complianceIssues(`${title}\n${finalDesc}`),
+    llm_error: "",
+    retryable: false,
+  };
+}
+
+function buildLlmPrompt(
+  base: CopyResult,
+  brief: string,
+  options: { topic?: string; tone?: string; tags?: boolean }
+): string {
+  return [
+    `平台：${base.platform_name}`,
+    `标题不超过 ${base.title_max} 字。`,
+    base.platform === "wechat_mp"
+      ? "正文 800-2000 字，结构清晰，可用小标题。"
+      : "正文 120-450 字，短句、口语化，适合手机阅读。",
+    `语气：${options.tone || "casual"}。`,
+    `素材：${brief}`,
+    options.topic ? `主题：${options.topic}` : "",
+    options.tags === false ? "不要生成话题标签。" : "给出 3-6 个话题标签。",
+    '只返回 JSON：{"title":"标题","body":"正文","tags":["标签1","标签2"]}',
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+function parseModelJson(text: string): { title: string; body: string; tags: string[] } {
+  let value = String(text || "")
+    .trim()
+    .replace(/^```(?:json)?/i, "")
+    .replace(/```$/, "")
+    .trim();
+  const start = value.indexOf("{");
+  const end = value.lastIndexOf("}");
+  if (start >= 0 && end > start) value = value.slice(start, end + 1);
+  try {
+    const parsed = JSON.parse(value) as Record<string, unknown>;
+    return {
+      title: String(parsed.title || "").trim(),
+      body: String(parsed.body || parsed.content || "").trim(),
+      tags: Array.isArray(parsed.tags) ? parsed.tags.map((item) => String(item)) : [],
+    };
+  } catch {
+    return { title: "", body: "", tags: [] };
+  }
 }
 
 export function rewriteCopy(

@@ -128,7 +128,7 @@ const PLATFORMS: Record<string, PlatformMeta> = {
       },
       {
         key: "image_message",
-        label: "公众号贴图",
+        label: "微信贴图",
         media_type: "image",
         title_max: 64,
         desc_max: 1000,
@@ -215,9 +215,117 @@ const PLATFORMS: Record<string, PlatformMeta> = {
       "平台未返回的指标留空，不写 0。",
     ],
   },
+  wechat_channels: {
+    key: "wechat_channels",
+    name: "微信视频号",
+    short: "视频号",
+    status: "ready",
+    color: "#fa9d3b",
+    login_hint: "用微信扫码登录视频号助手（channels.weixin.qq.com）",
+    docs: "微信视频号助手 · 发表视频（浏览器自动化）",
+    topic_style: "hashtag",
+    default_content_type: "video",
+    content_types: [
+      {
+        key: "video",
+        label: "视频号视频",
+        media_type: "video",
+        title_max: 30,
+        desc_max: 1000,
+        min_images: 1,
+        max_images: 1,
+        requires_media: true,
+        topics: "hashtag",
+        notes:
+          "1 个视频文件（mp4/mov，建议 ≤1GB、时长 ≤30 分钟），描述 ≤1000 字，标题 ≤30 字；话题用 # 形式，发布在视频号助手中自动完成。",
+      },
+    ],
+    visibility_options: [
+      { value: 0, label: "公开", note: "所有人可见" },
+      { value: 1, label: "仅自己可见", note: "用于演练，不打扰读者" },
+    ],
+    default_daily_limit: 3,
+    default_min_interval_sec: 1800,
+    features: {
+      login_cookie: false,
+      login_qr: true,
+      publish: true,
+      fetch_published: false,
+      fetch_comments: false,
+      schedule: true,
+    },
+    comments_mode: "none",
+    data_sources: [
+      "发布结果：视频号助手「动态」列表里能看到该条即视为发布成功。",
+      "阅读/点赞等数据暂不自动同步，需在视频号助手中查看。",
+    ],
+  },
+  bilibili: {
+    key: "bilibili",
+    name: "哔哩哔哩",
+    short: "B站",
+    status: "ready",
+    color: "#00a1d6",
+    login_hint: "用哔哩哔哩 App 扫码登录创作中心",
+    docs: "哔哩哔哩创作中心 · 视频投稿 / 图文动态",
+    topic_style: "hashtag",
+    default_content_type: "video",
+    content_types: [
+      {
+        key: "video",
+        label: "B站视频",
+        media_type: "video",
+        title_max: 80,
+        desc_max: 2000,
+        min_images: 1,
+        max_images: 1,
+        requires_media: true,
+        topics: "hashtag",
+        notes:
+          "1 个视频文件，标题 ≤80 字，简介 ≤2000 字；分区默认「生活」，发布后可在创作中心修改。",
+      },
+      {
+        key: "image_text",
+        label: "B站图文动态",
+        media_type: "image",
+        title_max: 80,
+        desc_max: 2000,
+        min_images: 1,
+        max_images: 9,
+        requires_media: true,
+        topics: "hashtag",
+        notes: "1-9 张图片，动态正文 ≤2000 字，标题作为正文首行标题。",
+      },
+    ],
+    visibility_options: [
+      { value: 0, label: "公开", note: "所有人可见" },
+      { value: 1, label: "仅自己可见", note: "用于演练，不打扰读者" },
+    ],
+    default_daily_limit: 3,
+    default_min_interval_sec: 1800,
+    features: {
+      login_cookie: false,
+      login_qr: true,
+      publish: true,
+      fetch_published: false,
+      fetch_comments: false,
+      schedule: true,
+    },
+    comments_mode: "none",
+    data_sources: [
+      "投稿结果：稿件进入审核即视为提交成功，审核通过后可在创作中心查看数据。",
+      "播放/点赞等数据暂不自动同步。",
+    ],
+  },
 };
 
-const ORDER = ["xiaohongshu", "wechat_mp", "douyin"];
+const ORDER = [
+  "xiaohongshu",
+  "wechat_mp",
+  "douyin",
+  "wechat_channels",
+  "bilibili",
+];
 
 export function normalizePlatform(key: unknown): string {
   const value = String(key ?? "").trim();

@@ -1,6 +1,6 @@
 {
   "name": "echoq-ops-desktop-next",
-  "version": "0.3.1",
+  "version": "0.4.0-preview.9",
   "private": true,
   "description": "应声运营桌面版（Node/TypeScript 主进程）",
   "author": "应声",
@@ -73,7 +73,8 @@
       "artifactName": "EchoQ-Ops-Next-Setup-${version}.${ext}"
     },
     "portable": {
-      "artifactName": "EchoQ-Ops-Next-Portable-${version}.${ext}"
+      "artifactName": "EchoQ-Ops-Next-Portable-${version}.${ext}",
+      "unpackDirName": "EchoQ-Ops-Next"
     }
   }
 }

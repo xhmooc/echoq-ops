@@ -63,6 +63,8 @@ export const PLATFORM_LABEL: Record<string, string> = {
   xiaohongshu: "小红书",
   wechat_mp: "微信公众号",
   douyin: "抖音",
+  wechat_channels: "微信视频号",
+  bilibili: "哔哩哔哩",
 };
 
 export type WechatSession = Record<string, unknown>;

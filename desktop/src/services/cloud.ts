@@ -18,10 +18,9 @@ import { log } from "../core/log";
 
 type KeyKind = "llm" | "image";
 
-/** 云端服务基地址：打包版默认线上云端，源码运行时默认本地云服务；可用环境变量覆盖。 */
+/** 云端服务基地址：默认直连正式云端；只有显式设置 OPS_CLOUD_BASE_URL 时才走本地联调地址。 */
 const CLOUD_BASE_URL = (
-  process.env.OPS_CLOUD_BASE_URL ||
-  (app.isPackaged ? "https://ops.echoq.cn" : "http://127.0.0.1:8787")
+  process.env.OPS_CLOUD_BASE_URL || "https://ops.echoq.cn"
 ).replace(/\/+$/, "");
 const STATE_PATH = path.join(DATA_DIR, "cloud_state.json");
 const STATE_TMP_PATH = path.join(DATA_DIR, "cloud_state.json.tmp");
@@ -410,6 +409,53 @@ export function requireKey(kind: KeyKind = "llm"): string {
     });
   }
   return String((state.keys[kind] || emptyKey()).plain || "");
+}
+
+/** 调用云端文案中转（OpenAI 兼容 /v1/chat/completions），返回模型正文。 */
+export async function chatCompletion(
+  messages: Array<{ role: string; content: string }>,
+  options: { maxTokens?: number; temperature?: number; timeoutMs?: number } = {}
+): Promise<string> {
+  const key = requireKey("llm");
+  const response = await request(`${CLOUD_BASE_URL}/v1/chat/completions`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${key}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      model: process.env.OPS_LLM_MODEL || "deepseek-chat",
+      messages,
+      max_tokens: options.maxTokens ?? 2000,
+      temperature: options.temperature ?? 0.85,
+    }),
+    headersTimeout: 10_000,
+    bodyTimeout: Math.max(10_000, options.timeoutMs ?? 45_000),
+  });
+  const text = await response.body.text();
+  if (response.statusCode >= 400) {
+    let reason = text.slice(0, 160);
+    try {
+      const parsed = JSON.parse(text) as Record<string, unknown>;
+      const error = parsed.error as Record<string, unknown> | undefined;
+      reason = String(error?.message || parsed.message || reason);
+    } catch {
+      /* 保留原始文本 */
+    }
+    throw new Error(`模型接口 HTTP ${response.statusCode}${reason ? `：${reason}` : ""}`);
+  }
+  let payload: Record<string, unknown> = {};
+  try {
+    payload = JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    throw new Error("模型返回的不是有效 JSON");
+  }
+  const choices = Array.isArray(payload.choices) ? payload.choices : [];
+  const first = (choices[0] || {}) as Record<string, unknown>;
+  const message = (first.message || {}) as Record<string, unknown>;
+  const content = typeof message.content === "string" ? message.content : "";
+  if (!content.trim()) throw new Error("模型没有返回有效正文");
+  return content;
 }
 
 // ---------------------------------------------------------------- 登录

@@ -32,7 +32,7 @@ import {
   pcUserMe,
   pcUserPostedNotes,
 } from "./api";
-import { publishImageNote, XhsPublishError } from "./publish";
+import { publishImageNote, publishVideoNote, XhsPublishError } from "./publish";
 import { deleteXhsNoteViaUi } from "./deleteUi";
 import {
   creatorCookieMap,
@@ -334,14 +334,7 @@ export async function publish(
       kind: "content",
     };
   }
-  if (String(payload.media_type || "image") === "video") {
-    return {
-      ok: false,
-      message: "小红书视频发布尚未迁移，请先发图文笔记",
-      result: { stage: "validate", account_id: account.id },
-      kind: "content",
-    };
-  }
+  const mediaType = String(payload.media_type || "image");
   const { cookieMap } = loginState(account);
   if (!hasCreatorLogin(cookieMap)) {
     return {
@@ -358,6 +351,16 @@ export async function publish(
     .map((item) => String(item || "").trim())
     .filter(Boolean);
   try {
+    if (mediaType === "video") {
+      const video = String(payload.video || images[0] || "");
+      return await publishVideoNote(account, navigated.cookieMap, {
+        title,
+        desc,
+        video,
+        topics,
+        privacyType: Number(payload.type ?? 1),
+      });
+    }
     return await publishImageNote(account, navigated.cookieMap, {
       title,
       desc,

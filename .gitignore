@@ -82,3 +82,7 @@ CODEX.md
 # PyInstaller 输出
 /build/_backend/
 
+# SEO 提交凭证（Google 服务账号等，不入库）
+/website/seo/google-service-account.json
+/website/seo-secrets.json
+

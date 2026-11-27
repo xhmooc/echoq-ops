@@ -88,7 +88,7 @@ const state = {
     topicId: null,
     platform: "xiaohongshu",
     /* 发布平台多选（默认三端全选）；platform 保留为内容主平台。 */
-    platforms: new Set(["xiaohongshu", "douyin", "wechat_mp"]),
+    platforms: new Set(["xiaohongshu", "douyin", "wechat_mp", "wechat_channels", "bilibili"]),
     contentType: "image_text",
     images: [],
     imageMeta: [],
@@ -278,6 +278,8 @@ const PLAT_TAGS = {
   xiaohongshu: { cls: "xhs", text: "红" },
   douyin: { cls: "dy", text: "抖" },
   wechat_mp: { cls: "wx", text: "公" },
+  wechat_channels: { cls: "vx", text: "视" },
+  bilibili: { cls: "bl", text: "B" },
 };
 
 function platTag(key) {
@@ -1256,7 +1258,7 @@ function renderPreview() {
   $$(".preview-device").forEach((node) => {
     node.hidden = node.dataset.preview !== state.previewPlatform;
   });
-  const previewNames = { xiaohongshu: "小红书", douyin: "抖音", wechat_mp: "公众号" };
+  const previewNames = { xiaohongshu: "小红书", douyin: "抖音", wechat_mp: "公众号", wechat_channels: "视频号", bilibili: "B站" };
   const platformTag = $("#pv-platform");
   if (platformTag) platformTag.textContent = previewNames[state.previewPlatform] || info.short || info.name;
   /* 预览哪个平台就只展示哪个平台的图（三端生成的图按平台各归各）。 */
@@ -2089,7 +2091,7 @@ function renderCompliance() {
   </div>`;
 }
 
-const PLATFORM_NAMES = { xiaohongshu: "小红书", douyin: "抖音", wechat_mp: "公众号" };
+const PLATFORM_NAMES = { xiaohongshu: "小红书", douyin: "抖音", wechat_mp: "公众号", wechat_channels: "视频号", bilibili: "B站" };
 
 /* 三端配图的元数据：优先用后端返回的 imageMeta；重开草稿等场景从产物路径推断。 */
 function studioImageMetas(images) {
@@ -2754,7 +2756,7 @@ function renderAccountChips() {
   const box = $("#account-chips");
   if (!box) return;
   /* 展示全部启用账号：选中发布平台的可选，其余平台灰显禁用，方便对照三端账号。 */
-  const platformNames = { xiaohongshu: "小红书", douyin: "抖音", wechat_mp: "公众号" };
+  const platformNames = { xiaohongshu: "小红书", douyin: "抖音", wechat_mp: "公众号", wechat_channels: "视频号", bilibili: "B站" };
   const all = (state.accounts || []).filter((account) => account.enabled);
   const active = all.filter((account) => state.studio.platforms.has(account.platform));
   const accounts = all.length ? all : active;
@@ -2853,7 +2855,7 @@ function resetStudio() {
     draftStatus: "draft",
     topicId: null,
     platform: "xiaohongshu",
-    platforms: new Set(["xiaohongshu", "douyin", "wechat_mp"]),
+    platforms: new Set(["xiaohongshu", "douyin", "wechat_mp", "wechat_channels", "bilibili"]),
     contentType: "image_text",
     images: [],
     imageMeta: [],
@@ -5034,6 +5036,10 @@ function renderPublished() {
         ? `<img class="published-cover" src="${esc(item.cover)}" alt="" loading="lazy" />`
         : `<span class="published-cover placeholder">${esc((item.title || "作").slice(0, 1))}</span>`;
       const canOpen = Boolean(item.id);
+      const editable = item.platform === "bilibili" || item.platform === "wechat_channels";
+      const deletable = Boolean(
+        item.account_id && (item.remote_note_id || item.platform === "wechat_channels")
+      );
       return `<article class="published-card${canOpen ? "" : " needs-sync"}" ${
         canOpen ? `data-action="open-note" data-id="${item.id}"` : ""
       }>
@@ -5044,12 +5050,25 @@ function renderPublished() {
             ${healthBadge(item)}
             ${item.needs_sync ? badge("待同步", "warn") : ""}
             ${
-              item.remote_note_id && item.account_id
-                ? `<button type="button" class="icon-btn pub-del" title="删除平台内容" aria-label="删除平台内容" data-action="delete-published" data-platform="${esc(
+              deletable
+                ? `${editable
+                    ? `<button type="button" class="icon-btn pub-edit" title="修改已发布内容" aria-label="修改已发布内容" data-action="edit-published" data-platform="${esc(
+                        item.platform
+                      )}" data-account="${esc(item.account_id)}" data-remote="${esc(
+                        item.remote_note_id || ""
+                      )}" data-record="${esc(item.local_record_id || "")}" data-notetype="${esc(
+                        item.note_type || ""
+                      )}" data-title="${esc(item.title || "")}" data-desc="${esc(
+                        item.desc || ""
+                      )}"><svg class="ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"></path></svg></button>`
+                    : ""}
+                  <button type="button" class="icon-btn pub-del" title="删除平台内容" aria-label="删除平台内容" data-action="delete-published" data-platform="${esc(
                     item.platform
                   )}" data-account="${esc(item.account_id)}" data-remote="${esc(
-                    item.remote_note_id
-                  )}"><svg class="ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V5h6v2M7 7l1 13h8l1-13M10 11v6M14 11v6"></path></svg></button>`
+                    item.remote_note_id || ""
+                  )}" data-record="${esc(item.local_record_id || "")}" data-title="${esc(
+                    item.title || ""
+                  )}" data-desc="${esc(item.desc || "")}"><svg class="ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V5h6v2M7 7l1 13h8l1-13M10 11v6M14 11v6"></path></svg></button>`
                 : ""
             }
           </div>
@@ -7582,9 +7601,9 @@ function addPlatform() {
   return (active && active.dataset.platform) || "xiaohongshu";
 }
 
-function applyAddPlatform(platform) {
+function applyAddPlatform(platform, channel = "") {
   $$("#add-platform .platform-choice").forEach((button) =>
-    button.classList.toggle("active", button.dataset.platform === platform)
+    button.classList.toggle("active", button.dataset.platform === platform && (button.dataset.channel || "") === channel)
   );
   const supportsCookie = platform === "xiaohongshu";
   $("#add-mode").hidden = !supportsCookie;
@@ -7599,10 +7618,16 @@ function applyAddPlatform(platform) {
   const hint = $("#add-platform-hint");
   if (hint) {
     hint.textContent =
-      platform === "wechat_mp"
+      channel === "wechat_image"
+        ? "微信贴图复用公众号扫码登录；登录后发布时选择「微信贴图」内容类型即可。"
+        : platform === "wechat_mp"
         ? "用微信扫码登录公众平台。若有多个公众号需要选择，页面会提示你是否打开验证窗口。"
         : platform === "douyin"
         ? "用抖音 App 扫码登录创作者中心。遇到安全验证时，页面会提示你打开验证窗口。"
+        : platform === "wechat_channels"
+        ? "用微信扫码登录视频号助手（channels.weixin.qq.com）。登录成功后由程序在后台自动发布视频。"
+        : platform === "bilibili"
+        ? "用哔哩哔哩 App 扫码登录。视频走创作中心投稿，图文走动态发布。"
         : "小红书支持扫码，也可以粘贴浏览器里的登录信息（Cookie）作为兜底。";
   }
   if (qrMode) {
@@ -7622,8 +7647,14 @@ function openAddAccount(title = "添加账号") {
         <strong>小红书</strong><span>图文笔记 / 视频笔记</span></button>
       <button type="button" class="platform-choice" data-platform="wechat_mp">
         <strong>公众号</strong><span>图文长文</span></button>
+      <button type="button" class="platform-choice" data-platform="wechat_mp" data-channel="wechat_image">
+        <strong>微信贴图</strong><span>公众号图片消息（复用公众号登录）</span></button>
       <button type="button" class="platform-choice" data-platform="douyin">
         <strong>抖音</strong><span>视频 / 图文</span></button>
+      <button type="button" class="platform-choice" data-platform="wechat_channels">
+        <strong>微信视频号</strong><span>视频</span></button>
+      <button type="button" class="platform-choice" data-platform="bilibili">
+        <strong>哔哩哔哩</strong><span>视频 / 图文动态</span></button>
     </div>
     <p class="hint" id="add-platform-hint"></p>
     <div class="seg" id="add-mode" hidden>
@@ -7658,7 +7689,7 @@ function openAddAccount(title = "添加账号") {
   $("#add-platform").addEventListener("click", (event) => {
     const button = event.target.closest("[data-platform]");
     if (!button) return;
-    applyAddPlatform(button.dataset.platform);
+    applyAddPlatform(button.dataset.platform, button.dataset.channel || "");
   });
 
   $$("#add-mode button").forEach((button) => {
@@ -7798,6 +7829,7 @@ async function startQrLogin() {
   const panel = $("#qr-window");
   const meta = $("#qr-meta");
   const platform = addPlatform();
+  const channel = (document.querySelector("#add-platform .platform-choice.active") || {}).dataset?.channel || "";
   const info = platformInfo(platform);
   area.innerHTML = "正在生成二维码…";
   if (panel) panel.hidden = true;
@@ -7826,7 +7858,7 @@ async function startQrLogin() {
           stopQrPolling();
           status.textContent = `已确认：${result.nickname}，正在保存…`;
           const account = await api(`/api/accounts/qr/${sessionId}/save`, { method: "POST", body: {} });
-          toast(`账号已添加：${account.nickname || account.name}`);
+          toast(channel === "wechat_image" ? "账号已添加；发布时选择「微信贴图」内容类型即可" : `账号已添加：${account.nickname || account.name}`);
           closeModal();
           await refreshAccounts();
           await refreshOverview();
@@ -7843,7 +7875,7 @@ async function startQrLogin() {
         status.textContent = error.message;
         stopQrPolling();
       }
-    }, 2000);
+    }, 1000);
   } catch (error) {
     area.textContent = error.message;
   }
@@ -8836,7 +8868,15 @@ async function doAction(action, element) {
     const platform = el.dataset.platform || "";
     const accountId = Number(el.dataset.account || 0);
     const remoteId = el.dataset.remote || "";
-    if (!platform || !accountId || !remoteId) return;
+    const recordId = Number(el.dataset.record || 0);
+    const title = el.dataset.title || "";
+    const desc = el.dataset.desc || "";
+    if (!platform || !accountId) return;
+    if (!remoteId && platform !== "wechat_channels") return;
+    if (!remoteId && platform === "wechat_channels" && !title && !desc) {
+      toast("缺少作品标题，请在同步数据后重试", true);
+      return;
+    }
     if (
       !(await confirmDialog(
         "会同时删除平台上的这条内容，删除后不可恢复。确定继续吗？",
@@ -8849,7 +8889,14 @@ async function doAction(action, element) {
     try {
       const result = await api("/api/published/delete", {
         method: "POST",
-        body: { platform, account_id: accountId, remote_note_id: remoteId },
+        body: {
+          platform,
+          account_id: accountId,
+          remote_note_id: remoteId,
+          record_id: recordId || undefined,
+          title,
+          desc,
+        },
       });
       toast(result.message || "已删除");
       await refreshPublished({ silent: true });
@@ -8858,6 +8905,67 @@ async function doAction(action, element) {
     } finally {
       el.disabled = false;
     }
+    return;
+  }
+  if (action === "edit-published") {
+    const platform = el.dataset.platform || "";
+    const accountId = Number(el.dataset.account || 0);
+    const remoteId = el.dataset.remote || "";
+    const recordId = Number(el.dataset.record || 0);
+    const noteType = el.dataset.notetype || "";
+    const title = el.dataset.title || "";
+    const desc = el.dataset.desc || "";
+    if (!platform || !accountId) return;
+    openModal(
+      "修改已发布内容",
+      `<p class="confirm-text">修改会同步到平台。${
+        platform === "wechat_channels"
+          ? "视频号仅支持平台允许修改的字段和时限，超过限制时会返回真实原因。"
+          : "B站视频修改后会重新进入审核。"
+      }</p>
+       <label class="field"><span>标题</span><input id="edit-published-title" type="text" value="${esc(
+         title
+       )}" /></label>
+       <label class="field"><span>正文 / 简介</span><textarea id="edit-published-desc" rows="6">${esc(
+         desc
+       )}</textarea></label>
+       <label class="field"><span>话题（逗号分隔，可留空）</span><input id="edit-published-topics" type="text" placeholder="应声,运营" /></label>`,
+      `<button class="btn ghost" id="edit-published-cancel">取消</button>
+       <button class="btn primary" id="edit-published-save">保存修改</button>`
+    );
+    $("#edit-published-cancel").addEventListener("click", closeModal);
+    $("#edit-published-save").addEventListener("click", async () => {
+      const nextTitle = ($("#edit-published-title") || {}).value || "";
+      const nextDesc = ($("#edit-published-desc") || {}).value || "";
+      const topics = (($("#edit-published-topics") || {}).value || "")
+        .split(/[,，\s#]+/)
+        .map((item) => item.trim())
+        .filter(Boolean);
+      const button = $("#edit-published-save");
+      setButtonLoading(button, true, "保存中");
+      try {
+        const result = await api("/api/published/edit", {
+          method: "POST",
+          body: {
+            platform,
+            account_id: accountId,
+            remote_note_id: remoteId,
+            record_id: recordId || undefined,
+            note_type: noteType || undefined,
+            title: nextTitle,
+            desc: nextDesc,
+            topics,
+          },
+        });
+        closeModal();
+        toast(result.message || "已提交修改");
+        await refreshPublished({ silent: true });
+      } catch (error) {
+        toast(error.message, true);
+      } finally {
+        setButtonLoading(button, false);
+      }
+    });
     return;
   }
   if (action === "open-note") {
@@ -9383,7 +9491,7 @@ function bindEvents() {
     if (editor) editor.scrollIntoView({ behavior: "smooth", block: "start" });
   });
 
-  $("#btn-add-account").addEventListener("click", openAddAccount);
+  $("#btn-add-account").addEventListener("click", () => openAddAccount());
   $("#btn-import-env").addEventListener("click", async () => {
     const button = $("#btn-import-env");
     setButtonLoading(button, true, "导入中");

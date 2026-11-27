@@ -6,6 +6,14 @@ import { deletePublished as deleteXhsNote } from "../platforms/xiaohongshu/adapt
 import { deletePublished as deleteDouyinNote } from "../platforms/douyin/adapter";
 import { deleteDraft as deleteWechatDraft } from "../platforms/wechat/publish";
 import {
+  deletePublished as deleteBiliNote,
+  editPublished as editBiliNote,
+} from "../platforms/bilibili/adapter";
+import {
+  deletePublished as deleteChannelsNote,
+  editPublished as editChannelsNote,
+} from "../platforms/wechat_channels/adapter";
+import {
   DEFAULT_PLATFORM,
   listPlatforms,
   normalizePlatform,
@@ -24,6 +32,15 @@ function firstImage(value: unknown): string {
     return Array.isArray(items) && items.length ? String(items[0] || "") : "";
   } catch {
     return "";
+  }
+}
+
+function imageList(value: unknown): string[] {
+  try {
+    const items = typeof value === "string" ? JSON.parse(value) : value;
+    return Array.isArray(items) ? items.map((item) => String(item || "")).filter(Boolean) : [];
+  } catch {
+    return [];
   }
 }
 
@@ -123,6 +140,7 @@ function localItem(row: Record<string, unknown>): Record<string, unknown> {
     comments_mode: mode,
     local_draft_id: row.draft_id,
     local_draft_title: row.draft_title || "",
+    local_record_id: row.id ?? null,
   };
 }
 
@@ -269,7 +287,8 @@ export function listNotes(query: PublishedQuery): Record<string, unknown> {
       "d.images AS draft_images, d.media_type AS draft_media, a.name AS account_name, " +
       "a.nickname AS account_nickname FROM records r " +
       "LEFT JOIN drafts d ON d.id = r.draft_id LEFT JOIN accounts a ON a.id = r.account_id " +
-      "WHERE r.success = 1 AND r.remote_note_id != '' AND r.message NOT LIKE '模拟发布%' " +
+      "WHERE r.success = 1 AND (r.remote_note_id != '' OR r.platform = 'wechat_channels') " +
+      "AND r.message NOT LIKE '模拟发布%' " +
       "AND IFNULL(r.result, '') NOT LIKE '%simulated%'";
     const localArgs: unknown[] = [];
     if (query.account_id) {
@@ -293,7 +312,9 @@ export function listNotes(query: PublishedQuery): Record<string, unknown> {
     const localRows = queryAll<Record<string, unknown>>(localSql, ...localArgs);
     localTruncated = localRows.length > LOCAL_RECORD_LIMIT;
     for (const row of localRows.slice(0, LOCAL_RECORD_LIMIT)) {
-      const key = `${row.account_id}|${row.remote_note_id}`;
+      const key = row.remote_note_id
+        ? `${row.account_id}|${row.remote_note_id}`
+        : `${row.account_id}|local:${row.id}`;
       if (merged.has(key)) continue;
       merged.set(key, localItem(row));
     }
@@ -353,17 +374,159 @@ export function listNotes(query: PublishedQuery): Record<string, unknown> {
   };
 }
 
+interface ContentMeta {
+  note_type: string;
+  title: string;
+  desc: string;
+  images: string[];
+  draft_id: number;
+  record_id: number;
+}
+
+/** 读取已发布内容的本地元数据，用于删除定位和编辑回填。 */
+function contentMeta(
+  platform: string,
+  accountId: number,
+  remoteId: string,
+  recordId: number
+): ContentMeta {
+  let noteType = "";
+  let title = "";
+  let desc = "";
+  let images: string[] = [];
+  let draftId = 0;
+  let resolvedRecordId = recordId;
+  if (remoteId) {
+    const note = queryOne<Record<string, unknown>>(
+      "SELECT note_type, title, desc FROM published_notes " +
+        "WHERE platform=? AND account_id=? AND remote_note_id=? ORDER BY id DESC LIMIT 1",
+      platform,
+      accountId,
+      remoteId
+    );
+    if (note) {
+      noteType = String(note.note_type || "");
+      title = String(note.title || "");
+      desc = String(note.desc || "");
+    }
+  }
+  const recordSql =
+    "SELECT r.id, r.draft_id, d.title AS draft_title, d.desc AS draft_desc, " +
+    "d.images AS draft_images, d.media_type AS draft_media FROM records r " +
+    "LEFT JOIN drafts d ON d.id = r.draft_id ";
+  const record = recordId
+    ? queryOne<Record<string, unknown>>(`${recordSql}WHERE r.id = ?`, recordId)
+    : queryOne<Record<string, unknown>>(
+        `${recordSql}WHERE r.platform = ? AND r.account_id = ?` +
+          (remoteId
+            ? " AND r.remote_note_id = ? ORDER BY r.id DESC LIMIT 1"
+            : " ORDER BY r.id DESC LIMIT 1"),
+        ...(remoteId ? [platform, accountId, remoteId] : [platform, accountId])
+      );
+  if (record) {
+    if (!noteType) noteType = String(record.draft_media || "");
+    if (!title) title = String(record.draft_title || "");
+    if (!desc) desc = String(record.draft_desc || "");
+    images = imageList(record.draft_images);
+    draftId = Math.trunc(Number(record.draft_id || 0));
+    if (!resolvedRecordId) resolvedRecordId = Math.trunc(Number(record.id || 0));
+  }
+  return {
+    note_type: noteType,
+    title,
+    desc,
+    images,
+    draft_id: draftId,
+    record_id: resolvedRecordId,
+  };
+}
+
+/** 编辑成功后同步本地缓存，避免列表继续显示旧标题/旧远端 ID。 */
+function persistEdit(input: {
+  platform: string;
+  account_id: number;
+  old_remote_id: string;
+  new_remote_id: string;
+  title: string;
+  desc: string;
+  record_id: number;
+}): void {
+  const { platform, account_id: accountId, old_remote_id: oldId, new_remote_id: newId } = input;
+  if (!oldId) return;
+  const stamp = now();
+  const remoteId = newId || oldId;
+  getDb().transaction(() => {
+    if (newId && newId !== oldId) {
+      execute(
+        "UPDATE published_notes SET remote_note_id=?, title=?, desc=?, synced_at=? " +
+          "WHERE platform=? AND account_id=? AND remote_note_id=?",
+        newId,
+        input.title,
+        input.desc,
+        stamp,
+        platform,
+        accountId,
+        oldId
+      );
+      execute(
+        "UPDATE note_comments SET remote_note_id=? WHERE platform=? AND remote_note_id=?",
+        newId,
+        platform,
+        oldId
+      );
+      execute(
+        "UPDATE records SET remote_note_id=? WHERE platform=? AND account_id=? AND remote_note_id=?",
+        newId,
+        platform,
+        accountId,
+        oldId
+      );
+    } else {
+      execute(
+        "UPDATE published_notes SET title=?, desc=?, synced_at=? " +
+          "WHERE platform=? AND account_id=? AND remote_note_id=?",
+        input.title,
+        input.desc,
+        stamp,
+        platform,
+        accountId,
+        remoteId
+      );
+    }
+    if (input.record_id) {
+      execute(
+        "UPDATE drafts SET title=?, desc=? WHERE id = (SELECT draft_id FROM records WHERE id=?)",
+        input.title,
+        input.desc,
+        input.record_id
+      );
+    }
+  })();
+}
+
 export async function deletePublishedContent(input: {
   platform: unknown;
   account_id: unknown;
   remote_note_id: unknown;
+  record_id?: unknown;
+  title?: unknown;
+  desc?: unknown;
 }): Promise<{ ok: boolean; message: string }> {
   const platform = normalizePlatform(input.platform);
   const accountId = Math.trunc(Number(input.account_id || 0));
   const remoteId = String(input.remote_note_id || "").trim();
+  const recordId = Math.trunc(Number(input.record_id || 0));
   if (!accountId) return { ok: false, message: "缺少账号 ID，无法删除" };
-  if (!remoteId) return { ok: false, message: "缺少平台内容 ID，无法删除" };
+  if (!remoteId && platform !== "wechat_channels") {
+    return { ok: false, message: "缺少平台内容 ID，无法删除" };
+  }
   const account = getAccount(accountId);
+  const meta = contentMeta(platform, accountId, remoteId, recordId);
+  const title = String(input.title || meta.title || "").trim();
+  const desc = String(input.desc || meta.desc || "").trim();
+  if (platform === "wechat_channels" && !remoteId && !title && !desc) {
+    return { ok: false, message: "缺少视频号作品标题，无法定位要删除的作品" };
+  }
   let result: { ok: boolean; message: string };
   if (platform === "xiaohongshu") {
     result = await deleteXhsNote(account, remoteId);
@@ -371,29 +534,47 @@ export async function deletePublishedContent(input: {
     result = await deleteDouyinNote(decryptSession(account), remoteId, account.proxy || "");
   } else if (platform === "wechat_mp") {
     result = await deleteWechatDraft(decryptSession(account), remoteId, account.proxy || "");
+  } else if (platform === "bilibili") {
+    result = await deleteBiliNote(
+      decryptSession(account),
+      remoteId,
+      account.proxy || "",
+      meta.note_type
+    );
+  } else if (platform === "wechat_channels") {
+    result = await deleteChannelsNote(
+      decryptSession(account),
+      remoteId,
+      { title, desc },
+      account.proxy || ""
+    );
   } else {
     return { ok: false, message: `暂不支持删除 ${platformLabel(platform)} 的内容` };
   }
   if (!result.ok) return result;
   const stamp = now();
+  const cleanupId = recordId || meta.record_id;
   getDb().transaction(() => {
-    execute(
-      "DELETE FROM published_notes WHERE platform=? AND account_id=? AND remote_note_id=?",
-      platform,
-      accountId,
-      remoteId
-    );
-    execute(
-      "DELETE FROM note_comments WHERE platform=? AND remote_note_id=?",
-      platform,
-      remoteId
-    );
-    execute(
-      "DELETE FROM records WHERE platform=? AND account_id=? AND remote_note_id=?",
-      platform,
-      accountId,
-      remoteId
-    );
+    if (remoteId) {
+      execute(
+        "DELETE FROM published_notes WHERE platform=? AND account_id=? AND remote_note_id=?",
+        platform,
+        accountId,
+        remoteId
+      );
+      execute(
+        "DELETE FROM note_comments WHERE platform=? AND remote_note_id=?",
+        platform,
+        remoteId
+      );
+      execute(
+        "DELETE FROM records WHERE platform=? AND account_id=? AND remote_note_id=?",
+        platform,
+        accountId,
+        remoteId
+      );
+    }
+    if (cleanupId) execute("DELETE FROM records WHERE id=?", cleanupId);
     execute(
       "UPDATE accounts SET published_synced_at=?, updated_at=? WHERE id=?",
       stamp,
@@ -402,6 +583,88 @@ export async function deletePublishedContent(input: {
     );
   })();
   return result;
+}
+
+export async function editPublishedContent(input: {
+  platform: unknown;
+  account_id: unknown;
+  remote_note_id: unknown;
+  record_id?: unknown;
+  title?: unknown;
+  desc?: unknown;
+  topics?: unknown;
+  note_type?: unknown;
+}): Promise<{ ok: boolean; message: string; remote_note_id?: string }> {
+  const platform = normalizePlatform(input.platform);
+  const accountId = Math.trunc(Number(input.account_id || 0));
+  const remoteId = String(input.remote_note_id || "").trim();
+  if (!accountId) return { ok: false, message: "缺少账号 ID，无法修改" };
+  if (!remoteId && platform !== "wechat_channels") {
+    return { ok: false, message: "缺少平台内容 ID，无法修改" };
+  }
+  const meta = contentMeta(
+    platform,
+    accountId,
+    remoteId,
+    Math.trunc(Number(input.record_id || 0))
+  );
+  const noteType = String(input.note_type || meta.note_type || "");
+  const title = input.title !== undefined ? String(input.title) : meta.title;
+  const desc = input.desc !== undefined ? String(input.desc) : meta.desc;
+  const topics = Array.isArray(input.topics) ? input.topics.map((item) => String(item || "")) : [];
+  const account = getAccount(accountId);
+
+  if (platform === "bilibili") {
+    const outcome = await editBiliNote(
+      decryptSession(account),
+      remoteId,
+      { title, desc, topics, note_type: noteType, images: meta.images },
+      account.proxy || ""
+    );
+    if (outcome.ok) {
+      persistEdit({
+        platform,
+        account_id: accountId,
+        old_remote_id: remoteId,
+        new_remote_id: String(outcome.remote_note_id || remoteId),
+        title,
+        desc,
+        record_id: meta.record_id,
+      });
+    }
+    return {
+      ok: outcome.ok,
+      message: outcome.message,
+      remote_note_id: outcome.remote_note_id,
+    };
+  }
+
+  if (platform === "wechat_channels") {
+    if (!remoteId && !meta.title && !meta.desc) {
+      return { ok: false, message: "缺少视频号作品标题，无法定位要修改的作品" };
+    }
+    const outcome = await editChannelsNote(
+      decryptSession(account),
+      remoteId,
+      { title, desc },
+      { title: meta.title, desc: meta.desc },
+      account.proxy || ""
+    );
+    if (outcome.ok) {
+      persistEdit({
+        platform,
+        account_id: accountId,
+        old_remote_id: remoteId,
+        new_remote_id: remoteId,
+        title,
+        desc,
+        record_id: meta.record_id,
+      });
+    }
+    return { ok: outcome.ok, message: outcome.message, remote_note_id: remoteId };
+  }
+
+  return { ok: false, message: `${platformLabel(platform)} 暂不支持修改已发布内容` };
 }
 
 function noteRow(noteId: number): Record<string, unknown> {

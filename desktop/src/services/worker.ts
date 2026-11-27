@@ -33,6 +33,8 @@ import { getJobRow } from "./queue";
 import { publishDraft, type PublishPayload } from "../platforms/wechat/publish";
 import { publish as publishXiaohongshu } from "../platforms/xiaohongshu/adapter";
 import { publish as publishDouyin } from "../platforms/douyin/adapter";
+import { publish as publishBilibili } from "../platforms/bilibili/adapter";
+import { publish as publishChannels } from "../platforms/wechat_channels/adapter";
 
 interface JobLike {
   id: number;
@@ -789,6 +791,60 @@ async function executeJob(job: JobLike): Promise<Record<string, unknown>> {
     } catch (error) {
       const kind = (error as { kind?: string }).kind;
       return fail(job, (error as Error).message || "抖音发布失败", kind || "network", account, {
+        result: { stage: "publish", action: "publish" },
+        allowPending: (kind || "network") === "network",
+      });
+    }
+    if (outcome.ok) {
+      return succeed(job, account, outcome.message || "发布成功", outcome.result, !draftOnly);
+    }
+    const kind = outcome.kind || classifyError(outcome.message || "发布失败");
+    return fail(job, outcome.message || "发布失败", kind, account, {
+      result: outcome.result,
+      allowPending: kind === "network",
+    });
+  }
+
+  if (platform === "wechat_channels") {
+    let outcome;
+    try {
+      outcome = await publishChannels(decryptSession(account), payload, account.proxy || "");
+    } catch (error) {
+      const kind = (error as { kind?: string }).kind;
+      return fail(job, (error as Error).message || "视频号发布失败", kind || "network", account, {
+        result: { stage: "publish", action: "publish" },
+        allowPending: (kind || "network") === "network",
+      });
+    }
+    if (outcome.ok) {
+      return succeed(job, account, outcome.message || "发布成功", outcome.result, !draftOnly);
+    }
+    const kind = outcome.kind || classifyError(outcome.message || "发布失败");
+    return fail(job, outcome.message || "发布失败", kind, account, {
+      result: outcome.result,
+      allowPending: kind === "network",
+    });
+  }
+
+  if (platform === "bilibili") {
+    let outcome;
+    try {
+      outcome = await publishBilibili(
+        decryptSession(account),
+        {
+          title: String(payload.title || ""),
+          desc: String(payload.desc || ""),
+          images: (payload.images as string[]) || [],
+          topics: (payload.topics as string[]) || [],
+          video: String(payload.video || ""),
+          content_type: String(payload.content_type || ""),
+          type: Number(payload.type || 0),
+        },
+        account.proxy || ""
+      );
+    } catch (error) {
+      const kind = (error as { kind?: string }).kind;
+      return fail(job, (error as Error).message || "哔哩哔哩发布失败", kind || "network", account, {
         result: { stage: "publish", action: "publish" },
         allowPending: (kind || "network") === "network",
       });
