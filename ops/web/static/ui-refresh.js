@@ -335,9 +335,7 @@
       queueSum.innerHTML = `
         <span>排队中 <b>${jobs.pending || 0}</b></span>
         <span>重试中 <b>${jobs.retry || 0}</b></span>
-        <span style="color:var(--bad)">失败待处理 <b style="color:var(--bad)">${jobs.failed || 0}</b></span>
-        <span class="spacer"></span>
-        <span>失败会自动重试，登录失效会暂停任务</span>`;
+        <span style="color:var(--bad)">失败待处理 <b style="color:var(--bad)">${jobs.failed || 0}</b></span>`;
     }
 
     const accountNode = $("#status-accounts");
@@ -1560,6 +1558,13 @@
     });
     days.forEach((day) => day.events.sort((a, b) => jobTime(a) - jobTime(b)));
     const total = days.reduce((sum, day) => sum + day.events.length, 0);
+    // 本周没有待执行任务时整块隐藏，避免出现只有拖动提示的空看板。
+    if (!total) {
+      board.hidden = true;
+      if (board.parentElement) board.parentElement.hidden = true;
+      return;
+    }
+    if (board.parentElement) board.parentElement.hidden = false;
     const now = new Date();
     const sameDay = (a, b) =>
       a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
@@ -2210,6 +2215,10 @@
 
     const open = () => {
       if (layer || localStorage.getItem(KEY) === "done") return;
+      // 已绑定发布账号时跳过「先绑定账号」这一步，避免出现与实际状态不符的引导。
+      const badge = $("#nav-accounts-count");
+      const bound = badge ? parseInt((badge.textContent || "").trim(), 10) > 0 : false;
+      if (bound) index = Math.max(index, 1);
       layer = document.createElement("div");
       layer.className = "studio-tour";
       layer.innerHTML = `

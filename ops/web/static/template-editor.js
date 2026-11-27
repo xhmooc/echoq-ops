@@ -912,11 +912,11 @@ function tedBindEvents() {
         return;
       }
       if (!tedInBrowse()) {
-        if (handle) { tedStartTransform(el, handle.dataset.handle, stagePoint(event), canvas); return; }
+        if (handle) { tedStartTransform(el, handle.dataset.handle, stagePoint(event), canvas, event.pointerId); return; }
         if (tedState.selectedId !== el.id || tedState.multiSel.size) {
           tedState.selectedId = el.id; tedState.multiSel.clear(); tedState.editingId = null; tedRenderAll();
         }
-        tedStartDrag(el, stagePoint(event), canvas);
+        tedStartDrag(el, stagePoint(event), canvas, event.pointerId);
         return;
       }
       if (tedState.selectedId !== el.id || tedState.multiSel.size) {
@@ -952,10 +952,19 @@ function tedBindEvents() {
     tedRenderProps();
   });
   window.addEventListener("pointerup", () => { if (drag) { tedPushHistory(); drag = null; } });
-  window.__tedStartDrag = (el, p, c) => {
+  function tedStartDrag(el, p, c, pointerId) {
     drag = { mode: "move", el, sx: p.x, sy: p.y, ox: el.x, oy: el.y, ow: el.w, oh: el.h };
-    c.setPointerCapture && c.setPointerCapture(event && event.pointerId);
-  };
+    try { if (c && c.setPointerCapture && pointerId != null) c.setPointerCapture(pointerId); } catch (_) {}
+  }
+  function tedStartTransform(el, handle, p, c, pointerId) {
+    drag = {
+      mode: "transform", handle, el,
+      sx: p.x, sy: p.y, ox: el.x, oy: el.y, ow: el.w, oh: el.h,
+      ocx: el.x + el.w / 2, ocy: el.y + el.h / 2,
+    };
+    try { if (c && c.setPointerCapture && pointerId != null) c.setPointerCapture(pointerId); } catch (_) {}
+  }
+  window.__tedStartDrag = tedStartDrag;
 
   canvas.addEventListener("dblclick", (event) => {
     if (tedInBrowse()) {

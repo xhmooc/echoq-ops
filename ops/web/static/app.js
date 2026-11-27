@@ -340,6 +340,11 @@ function contentTypesFor(key) {
   return (info && info.content_types) || [];
 }
 
+/* 图文优先：视频内容类型暂不在创作/发布入口暴露，视频链路后续再放开。 */
+function publishableContentTypes(key) {
+  return contentTypesFor(key).filter((item) => item && item.media_type !== "video");
+}
+
 /* 平台默认内容类型：抖音是视频，公众号是长文，小红书是图文。 */
 function defaultContentType(key) {
   const info = platformInfo(key);
@@ -2496,8 +2501,13 @@ function renderPlatformUi() {
   const spec = studioSpec();
   const seg = $("#f-platform");
   if (seg) {
-    /* 发布平台多选：默认三端全选，点击 toggle。 */
-    seg.innerHTML = state.platforms
+    /* 发布平台多选：默认三端全选，点击 toggle。只暴露有图文能力的平台。 */
+    const visiblePlatforms = state.platforms.filter((item) => publishableContentTypes(item.key).length > 0);
+    const visibleKeys = new Set(visiblePlatforms.map((item) => item.key));
+    for (const key of Array.from(state.studio.platforms)) {
+      if (!visibleKeys.has(key)) state.studio.platforms.delete(key);
+    }
+    seg.innerHTML = visiblePlatforms
       .map(
         (item) => `<button type="button" class="${state.studio.platforms.has(item.key) ? "active" : ""}" data-platform="${esc(
           item.key
@@ -2507,9 +2517,9 @@ function renderPlatformUi() {
       )
       .join("");
   }
-  const types = contentTypesFor(info.key);
+  const types = publishableContentTypes(info.key);
   if (types.length && !types.some((item) => item.key === state.studio.contentType)) {
-    state.studio.contentType = defaultContentType(info.key);
+    state.studio.contentType = types[0].key;
   }
   const activeSpec = studioSpec();
   const contentSeg = $("#f-content-type");
@@ -2521,6 +2531,8 @@ function renderPlatformUi() {
         )}" title="${esc(item.notes || "")}">${esc(item.label.replace(/^(小红书|抖音|公众号)/, ""))}</button>`
       )
       .join("");
+    const typeRow = contentSeg.closest(".content-type-row");
+    if (typeRow) typeRow.hidden = types.length < 2;
   }
   const hint = $("#platform-hint");
   if (hint) {
@@ -6425,8 +6437,8 @@ function renderSchedules() {
   if (!state.schedules.length) {
     list.innerHTML = emptyState(
       "还没有计划任务",
-      "点「新建任务」，选做什么、选什么时候，三步就能建好。",
-      `<button class="btn primary" data-action="new-schedule">新建任务</button>`
+      "点「新建计划」，选做什么、选什么时候，三步就能建好。",
+      `<button class="btn primary" data-action="new-schedule">新建计划</button>`
     );
     if (pager) pager.innerHTML = "";
     return;
@@ -6502,6 +6514,7 @@ function openScheduleWizard() {
               ? state.platforms
               : [{ key: "xiaohongshu", name: "小红书", ready: true }]
           )
+            .filter((item) => publishableContentTypes(item.key).length > 0)
             .map(
               (item) =>
                 `<label class="check"><input type="checkbox" class="wz-platform" value="${esc(
@@ -9592,8 +9605,10 @@ function bindEvents() {
       renderV2Options();
     });
   }
-  $("#btn-motion").addEventListener("click", generateMotion);
-  $("#btn-slideshow").addEventListener("click", generateSlideshow);
+  const motionButton = $("#btn-motion");
+  if (motionButton) motionButton.addEventListener("click", generateMotion);
+  const slideshowButton = $("#btn-slideshow");
+  if (slideshowButton) slideshowButton.addEventListener("click", generateSlideshow);
   $("#btn-composite").addEventListener("click", () => {
     const input = $("#composite-input");
     if (input) input.click();
