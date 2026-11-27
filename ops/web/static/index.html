@@ -735,26 +735,29 @@
               <b id="upload-title">上传素材</b>
               <span class="upload-sub" id="upload-sub">点击或拖入图片</span>
             </button>
-            <button class="btn ghost block" id="btn-composite" type="button">实拍混合图（上传照片 + 模板合成）</button>
-            <div class="v2-options" id="composite-options">
-              <div class="style-picker-row">
-                <label for="f-composite-template">混合模板</label>
-                <select id="f-composite-template">
-                  <option value="clean-frame">简洁边框</option>
-                  <option value="border-sticker">白框贴纸</option>
-                  <option value="date-card">日期章</option>
-                </select>
+            <p class="hint"><button class="link-btn" id="btn-composite" type="button">有实拍照片？用照片合成配图</button></p>
+            <details class="pub-advanced" id="composite-details">
+              <summary class="pub-label">合成样式</summary>
+              <div class="v2-options" id="composite-options">
+                <div class="style-picker-row">
+                  <label for="f-composite-template">混合模板</label>
+                  <select id="f-composite-template">
+                    <option value="clean-frame">简洁边框</option>
+                    <option value="border-sticker">白框贴纸</option>
+                    <option value="date-card">日期章</option>
+                  </select>
+                </div>
+                <div class="style-picker-row">
+                  <label for="f-composite-filter">滤镜</label>
+                  <select id="f-composite-filter">
+                    <option value="none">原图</option>
+                    <option value="film">胶片</option>
+                    <option value="bw">黑白</option>
+                  </select>
+                </div>
               </div>
-              <div class="style-picker-row">
-                <label for="f-composite-filter">滤镜</label>
-                <select id="f-composite-filter">
-                  <option value="none">原图</option>
-                  <option value="film">胶片</option>
-                  <option value="bw">黑白</option>
-                </select>
-              </div>
-              <input type="file" id="composite-input" accept="image/*" hidden />
-            </div>
+            </details>
+            <input type="file" id="composite-input" accept="image/*" hidden />
 
             <div class="media-panel" id="panel-free">
               <div class="style-picker">

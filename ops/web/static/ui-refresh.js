@@ -1631,6 +1631,15 @@
       dragId = 0;
       clearTargets();
       if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6) return;
+      const plan = (weekCache.plans || []).find((item) => Number(item.id) === id);
+      // 每周跑多天的计划被拖到单天是有损操作，先确认再改。
+      if (plan && planWeekdays(plan).length > 1) {
+        const ok = await confirmDialog(
+          `「${plan.name || "这个计划"}」现在每周执行 ${planWeekdays(plan).length} 天，改到只在${WEEKDAY_NAMES[weekday]}执行？`,
+          `只在${WEEKDAY_NAMES[weekday]}执行`
+        );
+        if (!ok) return;
+      }
       try {
         await api(`/api/schedules/${id}`, { method: "PATCH", body: { weekdays: [weekday] } });
         toast(`已改到每周${WEEKDAY_NAMES[weekday]}`);

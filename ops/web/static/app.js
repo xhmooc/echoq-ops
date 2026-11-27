@@ -4870,6 +4870,7 @@ function renderJobs() {
     }
     if (job.status === "pending" || job.status === "retry") {
       actions.push(
+        `<button class="icon-btn" title="改发布时间" aria-label="改发布时间" data-action="reschedule-job" data-id="${job.id}"><svg class="ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"></circle><path d="M12 8v4l3 2"></path></svg></button>`,
         `<button class="icon-btn" title="移出队列" aria-label="移出队列" data-action="cancel-job" data-id="${job.id}"><svg class="ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"></path></svg></button>`
       );
     }
@@ -5666,9 +5667,9 @@ function renderTopicCard(topic) {
         <button class="btn small ghost" data-action="draft-from-topic" data-id="${topic.id}">一键成稿</button>
         ${
           topic.source_url
-            ? `<button class="btn small ghost topic-link" data-action="open-source" data-url="${esc(
+            ? `<button class="icon-btn topic-link" data-action="open-source" data-url="${esc(
                 topic.source_url
-              )}" title="在系统浏览器打开原文">查看原文<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17L17 7"></path><path d="M9 7h8v8"></path></svg></button>`
+              )}" title="查看原文" aria-label="查看原文"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17L17 7"></path><path d="M9 7h8v8"></path></svg></button>`
             : ""
         }
         <span class="spacer"></span>
@@ -8807,6 +8808,45 @@ async function doAction(action, element) {
     toast("已重新入队");
     await refreshLibrary();
     await refreshOverview();
+    return;
+  }
+  if (action === "reschedule-job") {
+    const job = state.jobs.find((item) => Number(item.id) === Number(id));
+    const stamp = Number((job && (job.next_run_at || job.created_at)) || 0) * 1000;
+    const base = stamp ? new Date(stamp) : new Date(Date.now() + 3600000);
+    const pad = (value) => String(value).padStart(2, "0");
+    const local = `${base.getFullYear()}-${pad(base.getMonth() + 1)}-${pad(base.getDate())}T${pad(
+      base.getHours()
+    )}:${pad(base.getMinutes())}`;
+    openModal(
+      "改发布时间",
+      `<label class="field-label">新的发布时间</label>
+       <input id="resched-input" type="datetime-local" value="${local}" />
+       <p class="hint">到点后自动发布；想马上发就点「立即重试」。</p>`,
+      `<button class="btn ghost" data-action="close-modal">取消</button>
+       <button class="btn primary" id="resched-save">保存</button>`
+    );
+    $("#resched-save").addEventListener("click", async () => {
+      const value = $("#resched-input").value;
+      if (!value) {
+        toast("请选择时间", true);
+        return;
+      }
+      const at = Math.floor(new Date(value.replace("T", " ")).getTime() / 1000);
+      if (!Number.isFinite(at) || at <= 0) {
+        toast("时间格式不对", true);
+        return;
+      }
+      try {
+        await api(`/api/jobs/${id}/schedule`, { method: "POST", body: { at } });
+        closeModal();
+        toast(`已改到 ${value.replace("T", " ")}`);
+        await refreshLibrary();
+        await refreshOverview();
+      } catch (error) {
+        toast(error.message, true);
+      }
+    });
     return;
   }
   if (action === "cancel-job") {
