@@ -1,6 +1,6 @@
 {
   "name": "echoq-ops-desktop-next",
-  "version": "0.4.0-preview.9",
+  "version": "0.3.2",
   "private": true,
   "description": "应声运营桌面版（Node/TypeScript 主进程）",
   "author": "应声",
