@@ -1485,6 +1485,7 @@ body.lb-open { overflow: hidden; }
 .plan-auto .switch span { width: 12px; height: 12px; }
 .plan-auto .switch.on span { transform: translateX(14px); }
 .cal-ev[draggable="true"] { cursor: grab; }
+.cal-ev[role="button"] { user-select: none; }
 .cal-ev.dragging { opacity: 0.45; }
 .cal-col.drop-target .cal-drop { outline: 2px dashed var(--accent); outline-offset: -4px; border-radius: 10px; }
 

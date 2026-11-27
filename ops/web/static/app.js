@@ -5654,10 +5654,12 @@ function renderTopicCard(topic) {
           </svg>
           热度 ${heatLabel(topic.heat)}
         </span>
-        <span class="topic-sep"></span>
-        <span>${esc(topic.category || "未设栏目")}</span>
-        <span class="topic-sep"></span>
-        <span>${esc(TONE_OPTIONS[topic.tone] || topic.tone || "未设语气")}</span>
+        ${topic.category ? `<span class="topic-sep"></span><span>${esc(topic.category)}</span>` : ""}
+        ${
+          TONE_OPTIONS[topic.tone] || topic.tone
+            ? `<span class="topic-sep"></span><span>${esc(TONE_OPTIONS[topic.tone] || topic.tone)}</span>`
+            : ""
+        }
       </div>
       <div class="topic-actions">
         <button class="btn small primary" data-action="topic-to-studio" data-id="${topic.id}">带入创作</button>
@@ -6434,6 +6436,13 @@ function renderSchedules() {
   const list = $("#schedule-list");
   if (!list) return;
   const pager = $("#schedule-pager");
+  const enabledCount = state.schedules.filter((item) => item.enabled || item.running).length;
+  /* 顶部统计条在 ui-refresh 里渲染，这里广播一次，避免新建/启停后数字不更新。 */
+  document.dispatchEvent(
+    new CustomEvent("echoq:schedules-changed", {
+      detail: { total: state.scheduleTotal || state.schedules.length, active: enabledCount },
+    })
+  );
   if (!state.schedules.length) {
     list.innerHTML = emptyState(
       "还没有计划任务",

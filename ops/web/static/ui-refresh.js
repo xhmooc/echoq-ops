@@ -311,11 +311,17 @@
     const schedSum = $("#schedule-summary");
     if (schedSum) {
       const sched = overview.schedules || {};
+      /* 概览接口可能是旧值：已经加载过计划列表时以列表为准，避免顶部数字和下面列表对不上。 */
+      const list = typeof state !== "undefined" && Array.isArray(state.schedules) ? state.schedules : null;
+      const schedTotal = list && list.length ? Number(state.scheduleTotal || list.length) : Number(sched.total || 0);
+      const schedActive = list && list.length
+        ? list.filter((item) => item.enabled || item.running).length
+        : Number(sched.enabled || 0);
       schedSum.innerHTML = `
         <div class="strip-note">
-          <span><b>${sched.total || 0}</b> 个计划</span>
-          <span>启用中 <b>${sched.enabled || 0}</b></span>
-          <span>已暂停 <b>${sched.paused || 0}</b></span>
+          <span><b>${schedTotal}</b> 个计划</span>
+          <span>启用中 <b>${schedActive}</b></span>
+          <span>已暂停 <b>${Math.max(0, schedTotal - schedActive)}</b></span>
           <span class="spacer"></span>
           <span style="display:inline-flex;align-items:center;gap:6px"><i class="st-dot${sched.running ? " on" : ""}"></i>${
         sched.running ? "调度器运行中" : "调度器待命"
@@ -484,9 +490,13 @@
     const cloud = state.cloud || {};
     const sub = cloud.subscription || {};
     const remaining = typeof sub.remaining_units === "number" ? sub.remaining_units : null;
-    const quota = typeof sub.quota_units === "number" ? sub.quota_units : null;
+    const rawQuota = typeof sub.quota_units === "number" ? sub.quota_units : null;
+    /* 云端「不限量」档位会下发极大值，直接显示 999999 会让人以为出错了。 */
+    const unlimited = rawQuota != null && rawQuota >= 100000;
+    const quota = unlimited ? null : rawQuota;
+    const remainingText = unlimited ? "不限" : remaining == null ? "—" : `${remaining}${quota ? ` / ${quota}` : ""}`;
     const used = remaining != null && quota ? Math.max(0, quota - remaining) : 0;
-    const quotaPct = quota ? Math.min(100, Math.round((remaining / quota) * 100)) : 0;
+    const quotaPct = unlimited ? 100 : quota ? Math.min(100, Math.round((remaining / quota) * 100)) : 0;
 
     const attentionRows = [
       needs.pending_confirm
@@ -624,9 +634,7 @@
         <div class="home-sub">
           <div class="plan-meta">${cloud.logged_in ? safeEsc(sub.state_name || "已登录") : "未登录云端"}</div>
           <div class="usage-row">
-            <div class="usage-top"><span>剩余额度</span><b>${
-              remaining == null ? "—" : remaining
-            }${quota ? ` / ${quota}` : ""}</b></div>
+            <div class="usage-top"><span>剩余额度</span><b>${remainingText}</b></div>
             <div class="usage-bar"><i style="width:${quotaPct}%"></i></div>
           </div>
           <div class="usage-row">
@@ -924,9 +932,10 @@
     const dayMap = new Map(days.map((item) => [item.key, item]));
     const platKey = (value) => {
       const key = String(value || "").toLowerCase();
-      if (key === "xiaohongshu" || key === "xhs" || key === "redbook") return "xhs";
-      if (key === "douyin" || key === "dy") return "dy";
-      if (key === "weixin" || key === "wx" || key === "wechat" || key === "channels") return "wx";
+      if (key === "xhs" || key === "redbook" || key.startsWith("xiaohongshu")) return "xhs";
+      if (key === "dy" || key.startsWith("douyin")) return "dy";
+      /* 公众号 / 视频号 / 微信贴图都归到微信，按前缀匹配才不会漏成「其他」。 */
+      if (key === "wx" || key === "channels" || key.startsWith("wechat") || key.startsWith("weixin")) return "wx";
       return "other";
     };
     records.forEach((record) => {
@@ -945,7 +954,7 @@
         const tip = `${day.label}：共 ${day.total} 条` +
           (day.xhs ? ` · 小红书 ${day.xhs}` : "") +
           (day.dy ? ` · 抖音 ${day.dy}` : "") +
-          (day.wx ? ` · 视频号 ${day.wx}` : "") +
+          (day.wx ? ` · 微信 ${day.wx}` : "") +
           (day.other ? ` · 其他 ${day.other}` : "");
         return `<div class="bar-col" title="${tip}">
           <div class="bar-stack">${seg("other", day.other)}${seg("wx", day.wx)}${seg("xhs", day.xhs)}${seg("dy", day.dy)}</div>
@@ -1075,7 +1084,7 @@
         <div class="card">
           <div class="card-head">
             <h3>近 7 天发布趋势</h3>
-            <div class="right chart-legend"><span><i class="lg xhs"></i>小红书</span><span><i class="lg dy"></i>抖音</span><span><i class="lg wx"></i>视频号</span></div>
+            <div class="right chart-legend"><span><i class="lg xhs"></i>小红书</span><span><i class="lg dy"></i>抖音</span><span><i class="lg wx"></i>微信</span></div>
           </div>
           <div class="chart">
             <div class="chart-plot">${chart}</div>
@@ -1507,114 +1516,70 @@
 
   /* ------------------------------------------------------------------ 发布计划 · 本周排期 */
 
-  const PLATFORM_DOTS = { xhs: "#ff2442", dy: "#161823", gzh: "#07c160", ks: "#ff7a00", bili: "#00a1d6", wb: "#e6162d" };
-  let weekCache = { at: 0, jobs: [] };
+  const WEEKDAY_NAMES = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
+  const PLAN_DOT = { xiaohongshu: "#ff2442", douyin: "#161823", wechat_mp: "#07c160", bilibili: "#00a1d6", wechat_channels: "#fa9d3b" };
+  let weekCache = { at: 0, plans: [] };
 
-  function weekStart(date) {
-    const day = new Date(date);
-    day.setHours(0, 0, 0, 0);
-    const offset = (day.getDay() + 6) % 7;
-    day.setDate(day.getDate() - offset);
-    return day;
+  /* 计划执行的星期：空数组/7 天都视为每天，其余按天逐个落位。 */
+  function planWeekdays(plan) {
+    const days = Array.isArray(plan.weekdays) ? plan.weekdays.map(Number) : [];
+    if (!days.length || days.length >= 7) return [0, 1, 2, 3, 4, 5, 6];
+    return days;
   }
 
-  async function loadJobs() {
-    if (Date.now() - weekCache.at < 20000) return weekCache.jobs;
-    const payload = await uGet("/api/jobs?limit=100");
-    weekCache = { at: Date.now(), jobs: Array.isArray(payload.data) ? payload.data : [] };
-    return weekCache.jobs;
-  }
-
-  function jobTime(job) {
-    return Number(job.next_run_at || job.created_at || 0);
+  async function loadPlans() {
+    if (Date.now() - weekCache.at < 5000) return weekCache.plans;
+    const payload = await uGet("/api/schedules?limit=200");
+    const rows = Array.isArray(payload.data) ? payload.data : [];
+    weekCache = { at: Date.now(), plans: rows.filter((item) => item.enabled || item.running) };
+    return weekCache.plans;
   }
 
   async function renderWeekBoard() {
     const board = $("#week-board");
     if (!board) return;
-    let jobs = [];
+    let plans = [];
     try {
-      jobs = await loadJobs();
+      plans = await loadPlans();
     } catch (error) {
-      board.hidden = true;
-      return;
+      plans = [];
     }
-    const start = weekStart(new Date());
-    const end = new Date(start.getTime() + 7 * 86400000);
-    const dayNames = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
-    const days = dayNames.map((name, index) => {
-      const date = new Date(start.getTime() + index * 86400000);
-      return { name, date, key: `${date.getMonth()}-${date.getDate()}`, events: [] };
-    });
-    const map = new Map(days.map((day) => [day.key, day]));
-    jobs.forEach((job) => {
-      if (job.status === "success" || job.status === "cancelled") return;
-      const stamp = jobTime(job);
-      if (!stamp) return;
-      const date = new Date(stamp * 1000);
-      if (date < start || date >= end) return;
-      const bucket = map.get(`${date.getMonth()}-${date.getDate()}`);
-      if (bucket) bucket.events.push(job);
-    });
-    days.forEach((day) => day.events.sort((a, b) => jobTime(a) - jobTime(b)));
-    const total = days.reduce((sum, day) => sum + day.events.length, 0);
-    // 本周没有待执行任务时整块隐藏，避免出现只有拖动提示的空看板。
-    if (!total) {
-      board.hidden = true;
-      if (board.parentElement) board.parentElement.hidden = true;
-      return;
-    }
-    if (board.parentElement) board.parentElement.hidden = false;
-    const now = new Date();
-    const sameDay = (a, b) =>
-      a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
-
-    const platMeta = {
-      xiaohongshu: ["xhs", "红"],
-      douyin: ["dy", "抖"],
-      wechat_mp: ["wx", "公"],
-      wechat_channels: ["vx", "视"],
-      bilibili: ["bl", "B"],
-    };
-    const columns = days
-      .map((day) => {
-        const events = day.events
-          .slice(0, 4)
-          .map((job) => {
-            const date = new Date(jobTime(job) * 1000);
-            const hh = String(date.getHours()).padStart(2, "0");
-            const mm = String(date.getMinutes()).padStart(2, "0");
-            const [cls, label] = platMeta[job.platform] || ["", ""];
-            const platform = typeof platformName === "function" ? platformName(job.platform) : job.platform;
-            const movable = ["pending", "retry"].includes(job.status);
-            return `<button class="cal-ev" type="button" draggable="${movable}" data-job-id="${
-              job.id
-            }" data-week-go="queue" title="${safeEsc(job.draft_title || "")}${
-              job.account_name ? ` · ${safeEsc(job.account_name)}` : ""
-            }${movable ? "（可拖动改期）" : ""}">
-              <span class="plat ${cls}">${label || safeEsc(String(platform || "?").slice(0, 1))}</span>
-              <span class="ce-t">${safeEsc(job.draft_title || "未命名内容")}</span>
-              <span class="ce-m">${hh}:${mm}</span>
-            </button>`;
-          })
-          .join("");
-        const more = day.events.length > 4 ? `<span class="week-more">还有 ${day.events.length - 4} 个</span>` : "";
-        return `<div class="cal-col${sameDay(day.date, now) ? " today" : ""}" data-day="${Math.floor(
-          day.date.getTime() / 1000
-        )}">
-          <div class="cal-day"><b>${day.name}</b>${sameDay(day.date, now) ? "<span>今天</span>" : ""}</div>
-          <div class="cal-drop">${events || '<span class="week-empty">—</span>'}${more}</div>
-        </div>`;
-      })
-      .join("");
-
+    const box = board.parentElement;
+    if (box) box.hidden = false;
     board.hidden = false;
+    if (!plans.length) {
+      board.innerHTML = `
+        <div class="cal-head">
+          <h3>循环排期</h3>
+          <span class="muted">启用中的计划会按星期排到这里</span>
+        </div>
+        <div class="week-empty" style="padding:22px 4px;text-align:center">还没有启用中的计划，<button class="link-btn" type="button" data-week-new>新建一个计划</button>后就能在这里拖动改星期。</div>`;
+      return;
+    }
+    const todayIdx = (new Date().getDay() + 6) % 7;
+    const columns = WEEKDAY_NAMES.map((name, index) => {
+      const items = plans.filter((plan) => plan.trigger_type !== "interval" && planWeekdays(plan).includes(index));
+      const cards = items
+        .map(
+          (plan) => `<div class="cal-ev" role="button" tabindex="0" draggable="true" data-plan-id="${plan.id}"
+            data-plan-name="${safeEsc(plan.name || "")}" title="拖动可改到每周${name}">
+            <span class="plat" style="background:${PLAN_DOT[plan.platform] || "#8a8f98"}"></span>
+            <span class="ce-t">${safeEsc(plan.name || plan.kind_label || "未命名计划")}</span>
+            <span class="ce-m">${safeEsc(plan.time_of_day || "")}</span>
+          </div>`
+        )
+        .join("");
+      return `<div class="cal-col${index === todayIdx ? " today" : ""}" data-weekday="${index}">
+          <div class="cal-day"><b>${name}</b>${index === todayIdx ? "<span>今天</span>" : ""}</div>
+          <div class="cal-drop">${cards || '<span class="week-empty">—</span>'}</div>
+        </div>`;
+    }).join("");
     board.innerHTML = `
       <div class="cal-head">
         <h3>循环排期</h3>
-        <span class="muted">每周一至周日循环执行 · 拖动卡片可改到对应星期</span>
+        <span class="muted">拖动计划卡片可改到对应星期</span>
         <span class="spacer"></span>
-        <span class="muted tabular">${total} 个待执行</span>
+        <span class="muted tabular">${plans.length} 个启用中</span>
       </div>
       <div class="cal">${columns}</div>`;
   }
@@ -1623,14 +1588,21 @@
     const board = $("#week-board");
     if (!board) return;
     let dragId = 0;
+    const clearTargets = () => $$(".cal-col", board).forEach((col) => col.classList.remove("drop-target"));
     board.addEventListener("click", (event) => {
-      const go = event.target.closest("[data-week-go]");
-      if (go) switchView(go.dataset.weekGo);
+      if (event.target.closest("[data-week-new]")) {
+        if (typeof openScheduleWizard === "function") openScheduleWizard();
+        return;
+      }
+      const card = event.target.closest(".cal-ev");
+      if (card && card.dataset.planId && typeof toggleScheduleDetail === "function") {
+        toggleScheduleDetail(Number(card.dataset.planId));
+      }
     });
     board.addEventListener("dragstart", (event) => {
       const card = event.target.closest(".cal-ev");
-      if (!card || card.getAttribute("draggable") !== "true") return;
-      dragId = Number(card.dataset.jobId || 0);
+      if (!card) return;
+      dragId = Number(card.dataset.planId || 0);
       if (!dragId) return;
       event.dataTransfer.effectAllowed = "move";
       event.dataTransfer.setData("text/plain", String(dragId));
@@ -1640,7 +1612,7 @@
       const card = event.target.closest(".cal-ev");
       if (card) card.classList.remove("dragging");
       dragId = 0;
-      $$(".cal-col", board).forEach((col) => col.classList.remove("drop-target"));
+      clearTargets();
     });
     board.addEventListener("dragover", (event) => {
       if (!dragId) return;
@@ -1654,39 +1626,15 @@
       const col = event.target.closest(".cal-col");
       if (!col || !dragId) return;
       event.preventDefault();
-      const job = weekCache.jobs.find((item) => Number(item.id) === dragId);
-      const dayStamp = Number(col.dataset.day || 0);
+      const id = dragId;
+      const weekday = Number(col.dataset.weekday);
       dragId = 0;
-      $$(".cal-col", board).forEach((node) => node.classList.remove("drop-target"));
-      if (!job || !dayStamp) return;
-      const original = new Date(jobTime(job) * 1000);
-      const target = new Date(dayStamp * 1000);
-      target.setHours(original.getHours(), original.getMinutes(), 0, 0);
-      // 循环排期按星期生效：拖到已经过去的星期就顺延到下周同一天。
-      if (target.getTime() <= Date.now() + 60000) target.setDate(target.getDate() + 7);
-      const at = Math.floor(target.getTime() / 1000);
-      const weekday = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"][target.getDay()];
-      const label = `${weekday} ${String(target.getHours()).padStart(2, "0")}:${String(
-        target.getMinutes()
-      ).padStart(2, "0")}`;
-      const conflict = weekCache.jobs.find(
-        (other) =>
-          Number(other.id) !== Number(job.id) &&
-          other.platform === job.platform &&
-          ["pending", "retry"].includes(other.status) &&
-          Math.abs(jobTime(other) - at) < 1800
-      );
-      if (conflict) {
-        const ok = await confirmDialog(
-          `同平台在 ${label} 前后 30 分钟内还有一条任务，仍然改到 ${label} 吗？`,
-          "仍然改期"
-        );
-        if (!ok) return;
-      }
+      clearTargets();
+      if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6) return;
       try {
-        await api(`/api/jobs/${job.id}/schedule`, { method: "POST", body: { at } });
-        toast(`已改到 ${label}`);
-        weekCache = { at: 0, jobs: [] };
+        await api(`/api/schedules/${id}`, { method: "PATCH", body: { weekdays: [weekday] } });
+        toast(`已改到每周${WEEKDAY_NAMES[weekday]}`);
+        weekCache = { at: 0, plans: [] };
         await renderWeekBoard();
         if (typeof refreshSchedules === "function") await refreshSchedules();
       } catch (error) {
@@ -1696,10 +1644,26 @@
     const refresh = $("#btn-refresh-schedules");
     if (refresh) {
       refresh.addEventListener("click", () => {
-        weekCache = { at: 0, jobs: [] };
+        weekCache = { at: 0, plans: [] };
         window.setTimeout(renderWeekBoard, 500);
       });
     }
+  }
+
+  /* 计划数量统计：新建/启停/删除后由 app.js 广播，避免顶部数字停在旧值。 */
+  function bindScheduleSummary() {
+    document.addEventListener("echoq:schedules-changed", (event) => {
+      const detail = (event && event.detail) || {};
+      const strip = document.querySelector("#schedule-summary .strip-note");
+      if (!strip) return;
+      const nums = strip.querySelectorAll("b");
+      if (nums.length < 3) return;
+      const total = Number(detail.total) || 0;
+      const active = Number(detail.active) || 0;
+      nums[0].textContent = String(total);
+      nums[1].textContent = String(active);
+      nums[2].textContent = String(Math.max(0, total - active));
+    });
   }
 
   /* ------------------------------------------------------------------ 账号卡片去重徽章 */
@@ -2861,6 +2825,7 @@
     bindDashboard();
     bindPalette();
     bindWeekBoard();
+    bindScheduleSummary();
     initLibraryView();
     initStudioPreview();
     initStudioTools();
