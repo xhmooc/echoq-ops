@@ -1,3 +1,4 @@
+<h1 align="center">目前正在快速开发中，更新频繁，近期会预计本周末推荐第一版稳定版</h1>
 <p align="center">
   <img src="build/icon.png" width="88" height="88" alt="EchoQ Ops" />
 </p>
