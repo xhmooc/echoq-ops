@@ -5965,7 +5965,7 @@ const SCHEDULE_WHENS = [
   { key: "noon", title: "每天中午", desc: "12:00", sentence: "每天 12:00" },
   { key: "evening", title: "每天晚上", desc: "20:00", sentence: "每天 20:00" },
   { key: "workdays", title: "工作日", desc: "20:00", sentence: "工作日 20:00" },
-  { key: "every6h", title: "每隔一段时间", desc: "每 6 小时", sentence: "每 6 小时" },
+  { key: "pick", title: "自选时间", desc: "几点、星期几自己定", sentence: "自选时间" },
 ];
 const SCHEDULE_PREFS_KEY = "ops.schedule.prefs";
 const SCHEDULE_INTRO_KEY = "ops.schedule.introDismissed";
@@ -6612,7 +6612,16 @@ function openScheduleWizard() {
   });
   $$("[data-when]", $("#modal-body")).forEach((button) => {
     button.addEventListener("click", () => {
-      wizard.when = button.dataset.when;
+      const key = button.dataset.when;
+      wizard.when = key === "pick" ? "custom" : key;
+      if (key === "pick") {
+        wizard.custom.mode = "time_point";
+        $$("#wz-mode button").forEach((node) =>
+          node.classList.toggle("active", node.dataset.mode === "time_point")
+        );
+        $("#wz-time-box").hidden = false;
+        $("#wz-interval-box").hidden = true;
+      }
       $$("[data-when]", $("#modal-body")).forEach((node) =>
         node.classList.toggle("on", node === button)
       );
