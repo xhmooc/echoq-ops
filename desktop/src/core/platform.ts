@@ -4,6 +4,9 @@
  * 只放声明式元数据与通用校验，具体发布/回读能力见 platforms 目录。
  * 前端「平台」页与草稿规格提示都读这里，保证两家返回结构一致。
  */
+import fs from "node:fs";
+import path from "node:path";
+
 export interface ContentSpec {
   key: string;
   label: string;
@@ -319,6 +322,30 @@ const PLATFORMS: Record<string, PlatformMeta> = {
   },
 };
 
+/* 0.4.0 预览能力：视频号 / B站 / 微信贴图在 0.3.x 稳定线不对外暴露。
+   仍可按 key 走发布/渲染管线（兼容存量数据），只是不出现在平台列表与选择入口。
+   版本号到 0.4.0 自动放开，无需改代码。 */
+const PREVIEW_PLATFORMS = new Set(["wechat_channels", "bilibili"]);
+const PREVIEW_CONTENT_TYPES = new Set(["image_message"]);
+
+/* 版本号统一从 package.json 动态读取（dist/core/../../package.json），
+   不依赖 electron 的 app.getVersion()，dev 与打包内布局一致。 */
+function appVersion(): string {
+  try {
+    const pkg = JSON.parse(
+      fs.readFileSync(path.join(__dirname, "..", "..", "package.json"), "utf8")
+    ) as { version?: string };
+    return String(pkg.version || "");
+  } catch {
+    return "";
+  }
+}
+
+function previewEnabled(): boolean {
+  const [major = "0", minor = "0"] = appVersion().split(".");
+  return Number(major) > 0 || Number(minor) >= 4;
+}
+
 const ORDER = [
   "xiaohongshu",
   "wechat_mp",
@@ -374,7 +401,9 @@ export function describePlatform(key: string): Record<string, unknown> {
     docs: meta.docs,
     topic_style: meta.topic_style,
     default_content_type: meta.default_content_type,
-    content_types: meta.content_types,
+    content_types: meta.content_types.filter(
+      (item) => previewEnabled() || !PREVIEW_CONTENT_TYPES.has(item.key)
+    ),
     visibility_options: meta.visibility_options,
     limits: {
       daily_limit: meta.default_daily_limit,
@@ -386,7 +415,7 @@ export function describePlatform(key: string): Record<string, unknown> {
 }
 
 export function listPlatforms(): Record<string, unknown>[] {
-  return ORDER.map(describePlatform);
+  return ORDER.filter((key) => previewEnabled() || !PREVIEW_PLATFORMS.has(key)).map(describePlatform);
 }
 
 export function validateDraft(
