@@ -473,9 +473,35 @@ function slimPages(pages: CardPage[], contentLimit: number): CardPage[] {
 }
 
 /**
+ * 与 renderDesignCards 完全同口径的出图张数估算。
+ * /api/design/plan 与前端「期望张数」共用这一个实现，避免估算和真实出图分叉。
+ * 注意：封面动图走 motion.ts 独立接口，不计入 design-cards 张数。
+ */
+export function estimateDesignImages(draft: RenderDraft, options: RenderOptions = {}): number {
+  const platform = normalizePlatform(options.platform || draft.platform || "xiaohongshu");
+  const styleKey = String(options.style || "paper").trim() || "paper";
+  if (isArtStyle(styleKey)) return platformCanvasList(platform).length;
+  const modern = isV2StyleKey(styleKey) || isSketchStyleKey(styleKey) || isCustomStyleKey(styleKey);
+  const countPlatform = (p: string): number => {
+    let pages = applyPlatformPolicy(buildCardPages(draft, { layout: "balanced" }), p);
+    if (p === "wechat_mp") pages = pages.slice(0, 1);
+    else
+      pages = modern
+        ? slimPages(limitPages(pages, options.limit), platformContentLimit(p))
+        : limitPages(pages, options.limit);
+    return pages.length * platformCanvasList(p).length;
+  };
+  /* 现代模板（v2/手绘/自定义）未指定平台时三端齐出，与生成入口一致。 */
+  if (modern && !options.platform) {
+    return ALL_PLATFORMS.reduce((sum, p) => sum + countPlatform(p), 0);
+  }
+  return countPlatform(platform);
+}
+
+/**
  * V2 引擎出图：默认一次覆盖三端（小红书 3:4 / 抖音 9:16 / 公众号横幅+方图），
  * platformScope 传具体平台时只出该端。逐页「渲染 → 探针体检 → 截图」，
- * errors 拦截整组，warnings 只记日志。最后附小红书封面 6 秒动图（置于首位）。
+ * errors 拦截整组，warnings 只记日志。封面动图走 renderMotion 独立接口，不在本函数产物内。
  */
 async function renderV2Cards(
   draft: RenderDraft,

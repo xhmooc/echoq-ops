@@ -1663,6 +1663,9 @@
   function bindScheduleSummary() {
     document.addEventListener("echoq:schedules-changed", (event) => {
       const detail = (event && event.detail) || {};
+      /* 计划增删改后周看板必须同步，否则新建的计划不会出现在看板上。 */
+      weekCache = { at: 0, plans: [] };
+      renderWeekBoard();
       const strip = document.querySelector("#schedule-summary .strip-note");
       if (!strip) return;
       const nums = strip.querySelectorAll("b");

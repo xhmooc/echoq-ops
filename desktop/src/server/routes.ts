@@ -123,6 +123,7 @@ import { handleUpload } from "../services/uploads";
 import { createBackup, restoreBackup } from "../services/backup";
 import {
   ensureDesignSamples,
+  estimateDesignImages,
   ledgerRecent,
   renderArtworkInline,
   renderCover,
@@ -145,7 +146,6 @@ import {
   listTemplates,
   updateTemplate,
 } from "../services/templates";
-import { ALL_PLATFORMS, platformContentLimit, platformCanvasList } from "../render/kit";
 import { confirmRun, rerunStage, runSchedule, tickSchedules } from "../services/schedulerEngine";
 import { startLoop, stopLoop, tick as workerTick, workerStatus } from "../services/worker";
 import * as cloud from "../services/cloud";
@@ -1050,13 +1050,14 @@ export function buildRouter(): Router {
   router.post("/api/design/plan", (ctx) => {
     const platform = normalizePlatform(ctx.body.platform || "");
     const desc = String(ctx.body.desc || "");
-    const art = isArtStyle(ctx.body.style) || String(ctx.body.style || "").startsWith("art");
-    // 三端一次生成估算：小红书 封面+≤2内容+尾页、抖音 封面+≤1内容+尾页、公众号横幅+方图，另加封面动图。
-    const contentPages = Math.max(1, Math.min(18, Math.ceil(desc.length / 180)));
-    const per = (p: string) => (p === "wechat_mp" ? 2 : 1 + Math.min(contentPages, platformContentLimit(p)) + 1);
-    const pages = art
-      ? platformCanvasList(platform).length
-      : ALL_PLATFORMS.reduce((sum, p) => sum + per(p), 0) + 1;
+    const style = String(ctx.body.style || "");
+    const art = isArtStyle(style) || style.startsWith("art");
+    /* 张数直接走出图管线的同口径估算，不再按字数猜测：
+       估算与真实出图必须一致，否则前端「期望 N 张实际 M 张」会误报。 */
+    const pages = estimateDesignImages(
+      { title: String(ctx.body.title || ""), desc, platform },
+      { style }
+    );
     return ok({
       platform,
       content_type: String(ctx.body.content_type || ""),

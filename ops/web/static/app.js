@@ -4107,7 +4107,8 @@ async function generateCards() {
     const plan = await loadCardPlan(true);
     const pages = plan ? Number(plan.pages) || 0 : 0;
     const max = plan ? Number(plan.max_images) || pages : cap.max || 0;
-    const expected = plan && plan.art ? 1 : pages ? Math.min(pages, max) : cap.count;
+    /* plan.pages 与出图管线同口径（estimateDesignImages），直接作为期望张数。 */
+    const expected = pages ? Math.min(pages, max) : cap.count;
     const body = { style: styleValue, layout: state.cardLayout, palette: state.cardPalette, variant: state.sketchVariant };
     /* 页数没超上限就不传 limit，让后端按实际页数全出；超了才显式截断。 */
     if (pages && max && pages > max) body.limit = max;
