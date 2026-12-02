@@ -6,105 +6,126 @@
 
 <h1 align="center">EchoQ Ops</h1>
 
-<p align="center">Research, write, illustrate, preview, publish, and review — in one pipeline.</p>
+<p align="center"><b>Automated image-and-text operations</b>: it finds topics, writes, illustrates, schedules, and publishes.</p>
 
 <p align="center">
   <b>0.3.3</b> · Windows 10 / 11 (x64) · <a href="https://ops.echoq.cn/demo/">Interactive prototype</a> · <a href="https://github.com/xhmooc/echoq-ops/releases/tag/v0.3.3">Download 0.3.3</a>
 </p>
 
-<p align="center"><img src="docs/media/hero.gif" width="720" alt="EchoQ Ops overview" /></p>
+> A Windows content operations workbench that runs locally. Once accounts and a publishing frequency are configured, it runs the whole loop every day: find topics → write → illustrate → render images/video → schedule → publish → collect metrics. You can take over at any step to pick a topic, edit a draft, or swap an image. The app runs as a single process and listens on `127.0.0.1:8711` by default; accounts, drafts, images, and publish records stay on your machine. Intended for content creation and operations efficiency; make sure your use complies with each platform's rules and local laws.
 
-> A Windows content operations workbench that runs locally. From topic to publish and back to review, everything happens in one window. It runs as a single process and listens on `127.0.0.1:8711` by default; accounts and the copy/image relay are provided by EchoQ. Intended for content creation and operations efficiency; make sure your use complies with each platform's rules and local laws.
+![EchoQ Ops overview](docs/media/hero.gif)
 
-## What's new
+## Download and install
 
-**0.3.3**
+Get the installer or portable build from the [v0.3.3 release](https://github.com/xhmooc/echoq-ops/releases/tag/v0.3.3). Windows 10 / 11 (x64):
 
-- **Real WeChat MP publishing**: publishes through the backend editor's "Publish" → confirm dialog, with group notification off by default; the verification window appears automatically when the platform asks for a QR scan
-- **Delete published WeChat articles**: remove a published article from the published list, with QR verification before deletion
-- **Hard title limits**: titles over the platform cap are rejected with a clear reason (Xiaohongshu 20 / Douyin 55 / WeChat MP 64)
-- **Douyin work management**: published works are collected from the work manager, with share counts and platform filtering in the published list
+- Installer: [EchoQ-Ops-Next-Setup-0.3.3.exe](https://github.com/xhmooc/echoq-ops/releases/download/v0.3.3/EchoQ-Ops-Next-Setup-0.3.3.exe)
+- Portable: [EchoQ-Ops-Next-Portable-0.3.3.exe](https://github.com/xhmooc/echoq-ops/releases/download/v0.3.3/EchoQ-Ops-Next-Portable-0.3.3.exe)
+- Checksums: `SHA256SUMS-0.3.3.txt` on the same release page
 
-## Features
+This version does **not** include auto-update. To upgrade, download the new build and install over the old one (or replace the portable files).
 
-### Operations dashboard: what needs doing today, at a glance
+On a fresh machine the app creates its database and cookie encryption key automatically (`%LOCALAPPDATA%\EchoQ-Ops\secret.key`); you no longer need to copy a data directory from an older version. If the key file is corrupted, it is backed up as `secret.key.corrupt-<timestamp>` and rebuilt, and signed-in accounts must scan again.
 
-The home page summarizes today's published, pending, and queued notes plus unused topics, with account status and usage on the right. Expired logins, failed jobs, and a backlog all surface here — one click takes you to the page that fixes them.
+## What each platform can do today
 
-<p align="center"><img src="docs/ui/dashboard.png" width="760" alt="Operations dashboard" /></p>
+| Capability | Xiaohongshu | WeChat Official Accounts | Douyin |
+| --- | --- | --- | --- |
+| Sign-in | Cookie import / App QR | Admin WeChat QR | Douyin App QR |
+| Content types | Image-text note, 1-18 images; video note, 1 video | Long article: title ≤64 chars, body ≤20,000 chars, 1 cover | One video (in-app upload ≤128MB, ≤15 min); image-text with 2-35 images |
+| Publishing | Image-text / video | Save as draft / publish directly | Video / image-text |
+| Published-item sync | Creator platform work list | Published-articles list | Creator Center work manager |
+| Metrics read back | Views, likes, comments, saves | Views, likes, "Wow" (fields the platform omits stay empty) | Plays, likes, comments, shares, visibility, publish time, cover |
+| Delete published | Not supported | Supported (QR verification first) | Not supported |
 
-### Topic pool: from keywords to writable topics
+- **Xiaohongshu**: publishes through the real creator-platform flow and syncs engagement from the work list. The 20-character title cap is enforced before a job is queued, with a clear Chinese reason.
+- **WeChat Official Accounts**: publishes through the backend editor's "Publish" → confirmation dialog, with group notification off by default; when a QR scan is required, the verification window opens automatically. The mass-send API is not used — "publish" and "mass send" are different actions. Published articles can be deleted, with QR verification first.
+- **Douyin**: video and image-text are both published through the Creator Center, and the work manager provides title, cover, publish time, plays, likes, comments, shares, and visibility. Publishing depends on page structure; when the platform changes, the app reports "cannot find the upload entry / publish button" instead of pretending to succeed.
 
-Mine topics by keyword, competitor account, channel, or on-site hot list, score and sort them, then turn the pick into a draft. Bulk import, pick from the question bank, or add one manually.
+> The 0.3.3 stable release exposes only these three platforms. WeChat Channels, Bilibili, and WeChat image messages are 0.4.0 preview capabilities and do not appear in this version's UI.
 
-<p align="center"><img src="docs/media/step1-topic.gif" width="640" alt="Topic pool" /></p>
+## How the automation runs
 
-### Studio: write once, publish to several platforms
+Configure once, then it loops daily:
 
-Pick the platform (Xiaohongshu / Douyin / WeChat Official Accounts), publishing account, and visibility on one page. The body switches between plain text and Markdown; WeChat drafts can apply multiple layout themes. The phone preview on the right updates as you type, mirroring title, body, hashtags, and images in the platform's own style. A built-in local model drafts from a brief, with selectable tone — and it keeps your writing habits.
+```text
+Scheduled trigger
+  └─ Find topics: keywords / competitor accounts / channels / hot lists (Xiaohongshu, Douyin, Zhihu, Baidu, Toutiao)
+      └─ Score and rank, pick today's topics
+          └─ Write: title + body + topics in the account's voice
+              └─ Illustrate: style × layout × palette, rendered per platform
+                  └─ Schedule: enqueue at the planned time
+                      └─ Publish: account rotation, daily limits, backoff retry
+                          └─ Collect: publish records and engagement return to local storage
+```
 
-<p align="center"><img src="docs/media/step2-draft.gif" width="640" alt="Studio" /></p>
+Every step can be paused for manual edits: swap a topic in the topic pool, edit in the studio, or change style/composition in the illustration panel. Full automation is the default posture, not a black box. Scheduled runs use a real model by default (falling back to offline templates on failure) and record which engine was used.
 
-### Illustrations 2.0: style × layout × palette
+| 1 Find topics | 2 Write | 3 Illustrate | 4 Phone preview | 5 Publish & collect |
+| --- | --- | --- | --- | --- |
+| ![Find topics](docs/media/step1-topic.gif) | ![Write](docs/media/step2-draft.gif) | ![Illustrate](docs/media/step3-images.gif) | ![Phone preview](docs/media/step4-preview.gif) | ![Publish](docs/media/step5-publish.gif) |
 
-6 practical feed styles × 4 layouts × 3 palettes — 24 combinations, all rendered locally with HTML / CSS. Style cards carry sample previews so you can see the result before choosing; one request can produce 3 candidates with distinct styles and layouts, laid out side by side in the media preview area, and "Use" commits one as the official image. An appearance ledger records the styles used per account, down-weights recent ones, and forces a different style after two in a row, so consecutive posts do not look identical.
+## Core capabilities
 
-One run renders all three platforms: Xiaohongshu cover / content / closing pages, Douyin 9:16 portrait, and WeChat banner plus square. Every image carries a platform · purpose badge, and the media grid groups by platform.
+### Topic discovery
 
-<p align="center"><img src="docs/media/step3-images.gif" width="640" alt="Illustrations" /></p>
+Four entry points: keywords, competitor accounts, channels, and hot lists. External hot lists cover Douyin, Zhihu, Baidu, and Toutiao, while Xiaohongshu uses its own on-site trends. Topics are scored by engagement, freshness, relevance, and novelty; an empty pool is refilled automatically.
 
-### Hand-drawn illustrations: 5 media, reproducible by seed
+![Topic pool](docs/ui/topics.png)
 
-Flat vector, pencil wash, marker comic, sumi-e ink, and paper-cut festival — randomness comes only from a seed: the same draft and composition render pixel-identically every time, and "Another composition" re-renders with a new seed. Supports 3:4 portrait (cover / content / closing pages) and 2.35:1 wide format for WeChat.
+### Drafting
 
-<p align="center"><img src="docs/ui/sketch.png" width="420" alt="Hand-drawn illustration" /></p>
+Generates title, body, and topics per platform and account, with selectable columns and tone. When a cloud account is signed in and the subscription is active, a real model writes the copy; otherwise, or on failure, it falls back to local offline templates (the response's `engine` field is `offline`). Body text supports plain text / Markdown, and WeChat drafts can apply multiple layout themes.
 
-### Motion images: GIF and MP4
+![Studio](docs/ui/studio.png)
 
-"Generate 6s motion" renders the current illustration frame by frame (6s × 25fps) and composites `loop.gif` and `motion.mp4` with ffmpeg; the GIF is placed first in the media list. If frame rendering or compositing fails, it falls back to the static first frame and records the reason on the job, so publishing never hangs.
+### Illustration
 
-### Preview: see it as it will look
+- **Practical feed cards**: 6 styles × 4 layouts × 3 palettes = 72 combinations, rendered locally with HTML/CSS
+- **Hand-drawn illustrations**: flat vector, pencil wash, marker comic, sumi-e ink, and paper-cut festival — randomness comes only from a seed, so the same draft renders pixel-identically
+- **Three platforms in one run**: Xiaohongshu 3:4, Douyin 3:4 (1080×1440) portrait, WeChat banner (2.35:1) and square (1:1)
+- **Template editor**: preview real output from official templates, double-click to convert into an editable copy, and save it as "My template" for reuse
+- **Scheduled-run illustration**: each run picks one template from the available pool at random and shares it across that run's drafts (so multiple pages of one post stay consistent); a fixed template can also be selected. Each run record names the `card_template` and the copy source per draft (`llm` / `offline`)
 
-The phone frame mirrors real device proportions, so title wrapping, cover cropping, and hashtag placement all match. Switch platform, switch images — no need to publish and delete to check.
+| Hand-drawn illustration |
+| --- |
+|![Hand-drawn illustration](docs/ui/sketch.png)|
 
-<p align="center"><img src="docs/media/step4-preview.gif" width="640" alt="Preview" /></p>
+### Layout and motion
 
-### Publishing: queue, account rotation, and limits
+5 motion presets (staggered entrance, type-in, slow push-in, sketch growth, sticker bounce) with adjustable duration and canvas. Up to 10 images can be turned into a portrait MP4 with subtitles and background music. ffmpeg and 3 royalty-free tracks are bundled, so no extra dependency is needed.
 
-Jobs run idempotently from a queue, with account rotation, daily limits and minimum intervals, failure classification with backoff, scheduled publishing, and one draft to multiple accounts. Expired logins are flagged and swapped automatically instead of stalling the queue.
+### Publishing
 
-<p align="center"><img src="docs/media/step5-publish.gif" width="640" alt="Publishing" /></p>
+Jobs execute idempotently from a queue: account rotation, daily limits and minimum intervals, failure classification with backoff, scheduled publishing, and one draft to multiple accounts. Expired logins are flagged and swapped automatically; unfinished jobs are re-queued after the app exits instead of being dropped. Failed publishes write screenshots / DOM / response text to `EVIDENCE_DIR`, viewable in account diagnostics. WeChat can "save as draft" or "publish directly" (whether direct publishing works depends on account verification; the mass-send API is not used). Uploads are streamed to disk with a 128MB per-file cap instead of being read fully into memory.
 
-### Review: published records and scheduled sync
+### Metrics collection
 
-Published notes are cached locally and can sync engagement data on a schedule. Failure details, retry counts, and reasons stay on each job, and scheduled task run history is visible on the page.
+Publish records are cached locally and engagement can be synced manually. Xiaohongshu, WeChat, and Douyin all support read-back; Douyin scrapes title, cover, publish time, plays, likes, comments, shares, and visibility from the Creator Center work manager. Failure context, retry counts, and reasons stay on each job, and scheduled-run history is visible in the UI. Daily metrics are written to `published_metrics_daily` with a computed `health_state` (unknown / zero_views / normal). The dashboard aggregates publish volume and trends by day and platform.
 
-### Accounts: QR or cookie sign-in
+![Dashboard](docs/ui/dashboard.png)
 
-Sign in by QR code or import cookies; credentials are encrypted locally. Account health is checked periodically, with automatic cooldown on risk control and a gradual ramp-up after recovery.
+### Accounts and notifications
+
+Sign in by QR code or import cookies; credentials are encrypted locally (a `secret.key` is generated on first launch; if it is corrupted, it is backed up and rebuilt, requiring accounts to sign in again). Account health can be checked manually, with automatic cooldown on risk control and a gradual ramp-up after recovery. Todos, failures, and expired logins all land in the notification center.
 
 ## Typical use
 
 | Scenario | How |
 | --- | --- |
-| Daily topic selection and drafting | Mine topics in the topic pool, draft from a brief in the studio |
-| Check the layout before publishing | Phone preview on the right, updated while you edit |
-| Need illustrations | Pick built-in templates by sample preview; re-roll hand-drawn compositions |
-| One draft, several platforms | Render three platform sets at once, preview per platform |
+| Daily consistent publishing | Turn on full automation; drafts, images, and posts run on schedule |
+| Topics only | Mine in the topic pool, pick manually, then carry into the studio |
+| Check layout before publishing | Phone preview on the right, updated while you edit |
 | Multiple accounts | Publish queue + account rotation + daily limits |
-| Scheduled publishing | Scheduled tasks enqueue jobs at the chosen time |
-| Review performance | Published records cached locally, engagement synced on a schedule |
+| Hand-drawn style content | Pick a medium, change the seed and composition |
+| Image set to video | Images + subtitles + music → portrait MP4 |
 
 ## Quick start
 
-1. **Download**: get the installer or portable build from [Releases](https://github.com/xhmooc/echoq-ops/releases/tag/v0.3.3). Windows 10 / 11 (x64)
-2. **Sign in**: launch the app and sign in with your EchoQ account; drafts, images, and publish records stay on your machine
-3. **Start**: pick a platform and topic, then go topic → write → illustrate → preview → publish → review
-
-Direct links:
-
-- Installer: https://github.com/xhmooc/echoq-ops/releases/download/v0.3.3/EchoQ-Ops-Next-Setup-0.3.3.exe
-- Portable: https://github.com/xhmooc/echoq-ops/releases/download/v0.3.3/EchoQ-Ops-Next-Portable-0.3.3.exe
+1. **Download and install**: get the installer or portable build from [Releases](https://github.com/xhmooc/echoq-ops/releases/tag/v0.3.3). Windows 10 / 11 (x64)
+2. **Connect accounts**: sign in by QR or import cookies; credentials are encrypted on your machine
+3. **Turn on automation**: pick platforms, frequency, and publish times; let it run
 
 Want a look first? Open the [interactive prototype](https://ops.echoq.cn/demo/) — no install needed.
 
@@ -116,30 +137,25 @@ npm install
 npm run dev
 ```
 
-## More
+Run the automated tests (build first, then `node --test`):
 
-- **Compliance checks**: sensitive-word and platform-rule warnings while generating
-- **Layout checks**: bounds, overlap, tiny type, and poor whitespace are checked before rendering — blocking what must be blocked, warning on the rest
-- **Safe areas**: Douyin top / bottom text exclusion zones are validated; WeChat banner and square render as a pair
-- **Visible failures**: failed jobs retry with backoff, and the reason stays on the job
-- **Recoverable interruptions**: unfinished jobs are re-queued after a crash or exit instead of being dropped
-- **Local storage**: credentials, drafts, images, and publish records stay on your machine
+```powershell
+cd desktop
+npm test
+```
 
-## Roadmap
+The project has completed its Electron + TypeScript migration; the old Python operations console has been removed, and desktop UI assets live in `desktop/web/`.
 
-**Hand-drawn illustrations**: more media (marker / highlighter, risograph, ink wash, woodcut, crayon and colored pencil), each with its own "mark-making" parameters rather than a palette swap; expand the subject library from 10 to 24, add two-subject relationships and three composition templates; handwritten titles that match each medium's stroke; later, bind style packs to accounts, keep a reusable illustration history, and illustrate sections by semantics.
+## What's new in 0.3.3
 
-**WeChat layout**: figure captions, quote cards, callout cards, tables of contents, step bars, and pull-quote blocks; inline code highlighting; a style-convergence check before pasting into WeChat; layout presets bound to accounts.
+Real WeChat publishing and work management:
 
-**Content and platform model**: a multi-platform version view of one draft (Xiaohongshu copy / WeChat long-form, convertible both ways), and a central platform capability matrix for title length, image count, and rich-text support.
+- **Real WeChat publishing path**: uses the backend editor's "Publish" → confirmation dialog, with group notification off by default; the verification window opens automatically when a QR scan is required
+- **Delete published WeChat articles**: remove a published article from the published list, with QR verification before deletion
+- **Hard title limits**: titles over the platform cap are rejected with a clear reason (Xiaohongshu 20 / Douyin 55 / WeChat 64)
+- **Douyin work management and metrics**: published works are collected from the work manager, with share counts and platform filtering in the published list
 
-## Troubleshooting
-
-First check the installer version and system architecture (Windows x64). If that does not help, [open an issue](https://github.com/xhmooc/echoq-ops/issues/new) with the version, Windows version, and the exact error text — mask any account details in screenshots.
-
-You can also join the feedback group: EchoQ Ops Group 1, **1136843749**.
-
-## Build
+## Development and packaging
 
 ```powershell
 cd desktop
@@ -147,25 +163,55 @@ npm install
 npm run dist
 ```
 
-Output goes to `release\desktop\`.
+Output goes to `release\desktop\`: `EchoQ-Ops-Next-Setup-<version>.exe` (installer) and `EchoQ-Ops-Next-Portable-<version>.exe` (portable). Change the version only in `desktop/package.json`.
 
 ## Project layout
 
 ```text
 EchoQ-Ops/
-├─ desktop/             desktop app (Electron + Node, port 8711)
-│  ├─ src/              main process, local HTTP server, services, renderers, platform adapters
-│  └─ web/              desktop UI (frontend assets)
-├─ vendor/              upstream Spider_XHS code: xhs_utils
-├─ docs/                architecture, API, data model, runbook, changelog, and roadmap
-├─ website/             marketing site source
+├─ desktop/             desktop app (Electron + TypeScript, port 8711)
+│  ├─ src/main/         Electron lifecycle, windows, and IPC
+│  ├─ src/server/       local HTTP server and routes
+│  ├─ src/services/     topics / drafts / copy / queue / scheduler / metrics
+│  ├─ src/render/       templates, hand-drawn, custom templates, motion, ffmpeg
+│  ├─ src/platforms/    Xiaohongshu / WeChat / Douyin adapters (plus 0.4.0 preview platforms)
+│  ├─ web/              desktop UI (the only frontend asset set)
+│  └─ scripts/          ffmpeg and bundled BGM generation scripts
+├─ vendor/xhs_utils/    Xiaohongshu signing (upstream Spider_XHS, MIT)
+├─ docs/                architecture, API, data model, runbook, changelog, roadmap
+├─ website/             marketing site and interactive prototype
+├─ promo-video/         promo project and render scripts
+├─ build/               icons and packaging resources
 └─ release/             build artifacts (not committed)
 ```
 
-More docs: [Architecture](docs/ARCHITECTURE.md) · [Runbook](docs/RUNBOOK.md) · [API](docs/API.md) · [Data model](docs/DATA_MODEL.md) · [Changelog](docs/CHANGELOG.md) · [Roadmap](docs/ROADMAP.md)
+## Documentation
+
+- [Architecture and data flow](docs/ARCHITECTURE.md)
+- [Local runbook and configuration](docs/RUNBOOK.md)
+- [HTTP API](docs/API.md)
+- [Data model](docs/DATA_MODEL.md)
+- [Multi-platform integration](docs/PLATFORMS.md)
+- [Douyin / WeChat details](docs/DOUYIN_WECHAT.md)
+- [Changelog](docs/CHANGELOG.md)
+- [Roadmap](docs/ROADMAP.md)
+
+## Boundaries and compliance
+
+- This is an internal operations tool and does not bypass CAPTCHAs; publishing frequency, account risk control, and the consequences of use are the user's responsibility
+- The local API has no token auth and validates only Host / Origin / Referer; listen on `127.0.0.1` only and never expose it to the public internet
+- The 0.3.3 stable release exposes only Xiaohongshu, WeChat Official Accounts, and Douyin; WeChat Channels, Bilibili, and WeChat image messages are verified on the 0.4.0 preview branch and are not shown in this version
+- This version has no auto-update and does not include the cloud/server components
+- `vendor/xhs_utils/` comes from [cv-cat/Spider_XHS](https://github.com/cv-cat/Spider_XHS) under the MIT license
+
+## Troubleshooting
+
+First check the installer version and system architecture (Windows x64). If that does not help, [open an issue](https://github.com/xhmooc/echoq-ops/issues/new) with the version, Windows version, and the exact error text — mask any account details in screenshots.
+
+Feedback group: EchoQ Ops Group 1, **1136843749**.
 
 ## License
 
-[MIT](LICENSE). Product names, logos, and the EchoQ cloud services are not covered by this license.
+This project uses the [PolyForm Noncommercial License 1.0.0](LICENSE): personal learning, research, and self-use are allowed; commercial use is not. For commercial licensing, contact the author. Server and cloud components are not part of this repository and are not covered by this license.
 
-`vendor/` comes from [cv-cat/Spider_XHS](https://github.com/cv-cat/Spider_XHS) under the MIT license; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+Third-party components are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
