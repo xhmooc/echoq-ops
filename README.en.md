@@ -8,6 +8,8 @@
 
 <p align="center"><b>Automated image-and-text operations</b>: it finds topics, writes, illustrates, schedules, and publishes.</p>
 
+<p align="center">A local content operations workbench for Xiaohongshu operations, WeChat Official Account operations, and Douyin operations: one pipeline covering topic research, drafting, illustration, scheduling, publishing, and metrics collection.</p>
+
 <p align="center">
   <b>0.3.3</b> · Windows 10 / 11 (x64) · <a href="https://ops.echoq.cn/demo/">Interactive prototype</a> · <a href="https://github.com/xhmooc/echoq-ops/releases/tag/v0.3.3">Download 0.3.3</a>
 </p>
