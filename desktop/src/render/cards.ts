@@ -16,6 +16,8 @@ import { captureHtml, captureHtmlWithProbe, checkBlocks, isRenderAvailable } fro
 import {
   artStyleName,
   buildCardPages,
+  CARD_STYLES,
+  ART_STYLES,
   DEFAULT_ART_STYLE,
   isArtStyle,
   normalizeCardStyle,
@@ -49,7 +51,10 @@ import {
   SKETCH_STYLES,
 } from "./sketch";
 import { customTemplateId, isCustomStyleKey, parseTemplateSchema, renderCustomDocument, type CustomTemplateDoc } from "./custom";
-import { ALL_PLATFORMS, applyPlatformPolicy, platformCanvas, platformCanvasList, platformContentLimit, platformProfile } from "./kit";
+import { isXhsStyle, renderXhsPage } from "./xhs";
+import { renderMediaDocument } from "./media";
+import { isCanvasSketchStyle, renderSketchCanvasPage } from "./sketch-canvas";
+import { ALL_PLATFORMS, applyPlatformPolicy, platformCanvas, platformCanvasList, platformContentLimit, platformProfile, titleLimitWarning } from "./kit";
 
 export type RenderDraft = Record<string, unknown>;
 export type DraftInput = RenderDraft | number;
@@ -234,6 +239,7 @@ export async function renderDraftCards(
   );
   if (!images.length) throw new Error("配图生成失败：没有可渲染的页面");
   const updated = updateDraft(id, { images });
+  const titleWarning = titleLimitWarning(draft.title, platform);
   return {
     ...updated,
     images,
@@ -242,6 +248,7 @@ export async function renderDraftCards(
     palette: palette.key,
     canvas: { ...canvas },
     renderer: RENDERER,
+    ...(titleWarning ? { title_warning: titleWarning } : {}),
   };
 }
 
@@ -263,58 +270,81 @@ export async function renderDesignCards(
   const styleKey = String(options.style || "paper").trim() || "paper";
   const brand = brandMeta(options);
   const variant = options.variant;
+  // 平台字数上限只用于提示，不参与封面排版（封面按画布容量完整排）。
+  const titleWarning = titleLimitWarning(draft.title, platform);
 
   if (isV2StyleKey(styleKey)) {
     // M1 出图 2.0 + M2.5 三端一次生成：未指定平台时三端齐出。
     const result = await renderV2Cards(draft, id, styleKey, options, options.platform ? platform : "all");
     const updated = updateDraft(id, { images: result.images });
-    return { ...updated, ...result };
+    return { ...updated, ...result, ...(titleWarning ? { title_warning: titleWarning } : {}) };
   }
 
   if (isSketchStyleKey(styleKey)) {
     // M2 手绘引擎：种子化构图 + 版式体检；variant 变化即「换一张」。
     const result = await renderSketchCards(draft, id, styleKey, options, options.platform ? platform : "all");
     const updated = updateDraft(id, { images: result.images });
-    return { ...updated, ...result };
+    return { ...updated, ...result, ...(titleWarning ? { title_warning: titleWarning } : {}) };
   }
 
   if (isCustomStyleKey(styleKey)) {
     // M3 自定义模板：编辑器 schema 直接出图；默认三端一次生成。
     const result = await renderCustomCards(draft, id, styleKey, options, options.platform ? platform : "all");
     const updated = updateDraft(id, { images: result.images });
-    return { ...updated, ...result };
+    return { ...updated, ...result, ...(titleWarning ? { title_warning: titleWarning } : {}) };
   }
 
   if (isArtStyle(styleKey)) {
     const images: string[] = [];
+    const imageMeta: ImageMeta[] = [];
     const canvases = platformCanvasList(platform);
     let lastCanvas = canvasInfo(platform, canvases[0]);
-    // 一稿多版：公众号横幅 + 方图；其余平台按平台画布。
+    // 插画风格也走整页排版：封面/正文/尾页全套，而不是单张插画。
+    let pages = applyPlatformPolicy(buildCardPages(draft, { layout: "balanced", brand }), platform);
+    pages = platform === "wechat_mp"
+      ? pages.slice(0, 1)
+      : slimPages(limitPages(pages, options.limit), platformContentLimit(platform));
+    const palette = paletteFor(options, "paper");
     for (const canvas of canvases) {
-      const html = renderArtworkDocument(draft, {
-        style: styleKey,
-        platform,
-        scope: canvas.width > canvas.height ? "wide" : "portrait",
-        width: canvas.width,
-        height: canvas.height,
-        brand,
-        variant,
-      });
-      const slug = `${styleKey}-${canvas.width}x${canvas.height}.png`;
-      images.push(writeAsset(id, `artwork/${slug}`, await captureHtml(html, canvas.width, canvas.height)));
-      lastCanvas = canvasInfo(platform, canvas);
+      // 3:4 出整页套图；其他画幅只有封面构图，仅出一张封面避免重复。
+      const passPages = canvas.width === 1080 && canvas.height === 1440 ? pages : [pages[0]];
+      for (const page of passPages) {
+        const html = renderCardDocument(page, {
+          style: styleKey,
+          palette,
+          layout: "balanced",
+          brand,
+          width: canvas.width,
+          height: canvas.height,
+          variant,
+        });
+        const slug = `${styleKey}-${platform}-${canvas.width}x${canvas.height}-${String(page.index).padStart(2, "0")}-${page.kind}.png`;
+        const url = writeAsset(id, `artwork/${slug}`, await captureHtml(html, canvas.width, canvas.height));
+        images.push(url);
+        imageMeta.push({
+          url,
+          platform,
+          kind: page.kind,
+          label: `${styleKey} · ${page.kind}`,
+          width: canvas.width,
+          height: canvas.height,
+        });
+        lastCanvas = canvasInfo(platform, canvas);
+      }
     }
     const updated = updateDraft(id, { images });
     return {
       ...updated,
       images,
+      imageMeta,
       style: styleKey,
       template: { key: styleKey, name: artStyleName(styleKey) },
       palette: "",
       canvas: lastCanvas,
       platform,
-      artwork: true,
+      artwork: false,
       renderer: RENDERER,
+      ...(titleWarning ? { title_warning: titleWarning } : {}),
     };
   }
 
@@ -328,7 +358,7 @@ export async function renderDesignCards(
   const images: string[] = [];
   let lastCanvas = canvasInfo(platform, canvases[0]);
   for (const canvas of canvases) {
-    const tag = canvases.length > 1 ? `${canvas.width}x${canvas.height}-` : "";
+    const tag = `${platform}-${canvas.width}x${canvas.height}-`;
     images.push(
       ...(await shootPages(
         pages,
@@ -351,6 +381,7 @@ export async function renderDesignCards(
     canvas: lastCanvas,
     platform,
     renderer: RENDERER,
+    ...(titleWarning ? { title_warning: titleWarning } : {}),
   };
 }
 
@@ -388,6 +419,7 @@ export async function renderCover(
     variant: options.variant,
   });
   const url = writeAsset(id, "cover/cover.png", await captureHtml(html, width, height));
+  const titleWarning = titleLimitWarning(source.title, platform);
   return {
     ...draft,
     images: [url],
@@ -398,6 +430,7 @@ export async function renderCover(
     canvas: canvasCopy(platform === "wechat_mp" ? WIDE : PORTRAIT, width, height),
     platform,
     renderer: RENDERER,
+    ...(titleWarning ? { title_warning: titleWarning } : {}),
   };
 }
 
@@ -480,7 +513,16 @@ function slimPages(pages: CardPage[], contentLimit: number): CardPage[] {
 export function estimateDesignImages(draft: RenderDraft, options: RenderOptions = {}): number {
   const platform = normalizePlatform(options.platform || draft.platform || "xiaohongshu");
   const styleKey = String(options.style || "paper").trim() || "paper";
-  if (isArtStyle(styleKey)) return platformCanvasList(platform).length;
+  // 插画风格：小红书 3:4 出整页套图，其他画幅只出封面一张。
+  if (isArtStyle(styleKey)) {
+    let pages = applyPlatformPolicy(buildCardPages(draft, { layout: "balanced" }), platform);
+    pages = platform === "wechat_mp"
+      ? pages.slice(0, 1)
+      : slimPages(limitPages(pages, options.limit), platformContentLimit(platform));
+    const perCanvas = platform === "xiaohongshu" ? pages.length : 1;
+    return perCanvas * platformCanvasList(platform).length;
+  }
+  // 插画风格按整页套数估算（与 art 分支实际出图口径一致）。
   const modern = isV2StyleKey(styleKey) || isSketchStyleKey(styleKey) || isCustomStyleKey(styleKey);
   const countPlatform = (p: string): number => {
     let pages = applyPlatformPolicy(buildCardPages(draft, { layout: "balanced" }), p);
@@ -529,17 +571,26 @@ async function renderV2Cards(
         : slimPages(limitPages(pages, options.limit), platformContentLimit(platform));
     // 一稿多版：公众号横幅 2.35:1 + 方图 1:1；其余平台单画布。
     for (const canvas of platformCanvasList(platform)) {
+      // 新版三款（扁平图表/对比测评/图注解读）：小红书 3:4 走产品化的新版式；
+      // 其他画布仍用 V2 引擎，保证多端可用。
+      const useXhs = canvas.width === 1080 && canvas.height === 1440 && isXhsStyle(style.key);
       for (const page of pages) {
-        const html = renderV2Document(page, style.key, layout, palette, canvas.width, canvas.height, profile.safe);
-        const { png, blocks } = await captureHtmlWithProbe(html, canvas.width, canvas.height);
-        const check = checkBlocks(blocks, canvas.width, canvas.height, profile.safe);
-        if (check.warnings.length) {
-          log.warn(`版式体检提示（${style.key}/${page.kind}）：${check.warnings.join("；")}`);
-        }
-        if (check.errors.length) {
-          throw new Error(
-            `版式自检失败（${style.key} ${platform} 第 ${page.index} 页）：${check.errors.slice(0, 4).join("；")}`
-          );
+        let png: Buffer;
+        if (useXhs) {
+          png = await captureHtml(renderXhsPage(page, style.key), canvas.width, canvas.height);
+        } else {
+          const html = renderV2Document(page, style.key, layout, palette, canvas.width, canvas.height, profile.safe);
+          const probe = await captureHtmlWithProbe(html, canvas.width, canvas.height);
+          const check = checkBlocks(probe.blocks, canvas.width, canvas.height, profile.safe);
+          if (check.warnings.length) {
+            log.warn(`版式体检提示（${style.key}/${page.kind}）：${check.warnings.join("；")}`);
+          }
+          if (check.errors.length) {
+            throw new Error(
+              `版式自检失败（${style.key} ${platform} 第 ${page.index} 页）：${check.errors.slice(0, 4).join("；")}`
+            );
+          }
+          png = probe.png;
         }
         const slug = `${platform}-${layout}-${palette}-${canvas.width}x${canvas.height}-${String(page.index).padStart(2, "0")}-${page.kind}`;
         const url = writeAsset(id, `v2-${style.key}/${slug}.png`, png);
@@ -608,17 +659,29 @@ async function renderSketchCards(
         ? pages.slice(0, 1)
         : slimPages(limitPages(pages, options.limit), platformContentLimit(platform));
     for (const canvas of platformCanvasList(platform)) {
+      // 手绘五款：小红书 3:4 走 canvas 新引擎（封面/正文/尾页）；其他画布沿用旧版式。
+      const useCanvas = canvas.width === 1080 && canvas.height === 1440 && isCanvasSketchStyle(style.key);
       for (const page of pages) {
-        const html = renderSketchDocument(page, style.key, seed, canvas.width, canvas.height, profile.safe);
-        const { png, blocks } = await captureHtmlWithProbe(html, canvas.width, canvas.height);
-        const check = checkBlocks(blocks, canvas.width, canvas.height, profile.safe);
-        if (check.warnings.length) {
-          log.warn(`版式体检提示（${style.key}/${page.kind}）：${check.warnings.join("；")}`);
-        }
-        if (check.errors.length) {
-          throw new Error(
-            `版式自检失败（${style.key} ${platform} 第 ${page.index} 页）：${check.errors.slice(0, 4).join("；")}`
+        let png: Buffer;
+        if (useCanvas) {
+          png = await captureHtml(
+            renderSketchCanvasPage(page, style.key, { seedShift: variant * 97 }),
+            canvas.width,
+            canvas.height
           );
+        } else {
+          const html = renderSketchDocument(page, style.key, seed, canvas.width, canvas.height, profile.safe);
+          const probe = await captureHtmlWithProbe(html, canvas.width, canvas.height);
+          const check = checkBlocks(probe.blocks, canvas.width, canvas.height, profile.safe);
+          if (check.warnings.length) {
+            log.warn(`版式体检提示（${style.key}/${page.kind}）：${check.warnings.join("；")}`);
+          }
+          if (check.errors.length) {
+            throw new Error(
+              `版式自检失败（${style.key} ${platform} 第 ${page.index} 页）：${check.errors.slice(0, 4).join("；")}`
+            );
+          }
+          png = probe.png;
         }
         const slug = `${platform}-seed${seed}-${canvas.width}x${canvas.height}-${String(page.index).padStart(2, "0")}-${page.kind}`;
         const url = writeAsset(id, `sketch-${style.key}/${slug}.png`, png);
@@ -895,6 +958,11 @@ export async function ensureDesignSamples(
   assertRenderable();
   const dir = path.join(DESIGN_DIR, "samples");
   fs.mkdirSync(dir, { recursive: true });
+  /* 样张版本：设计改版后自增，自动重渲旧图，避免一直看历史样张。 */
+  const SAMPLE_VERSION = "2026-12-01-body-font-fix";
+  const versionFile = path.join(dir, ".version");
+  const oldVersion = fs.existsSync(versionFile) ? fs.readFileSync(versionFile, "utf8").trim() : "";
+  const rebuild = force || oldVersion !== SAMPLE_VERSION;
   const pages = buildCardPages(SAMPLE_DRAFT, { layout: "balanced" });
   const samplePage = (layout: string): CardPage =>
     layout === "hero" || layout === "stack" ? pages[0] : pages[1] || pages[0];
@@ -908,7 +976,7 @@ export async function ensureDesignSamples(
     for (const layout of V2_LAYOUTS) {
       const key = `${style.key}-${layout.key}`;
       const file = path.join(dir, `${key}.png`);
-      if (force || !fs.existsSync(file)) {
+      if (rebuild || !fs.existsSync(file)) {
         try {
           const html = renderV2Document(
             samplePage(layout.key),
@@ -945,7 +1013,7 @@ export async function ensureDesignSamples(
       const page = pages.find((p) => p.kind === kind) || pages[0];
       const key = `${style.key}-page-${kind}`;
       const file = path.join(dir, `${key}.png`);
-      if (force || !fs.existsSync(file)) {
+      if (rebuild || !fs.existsSync(file)) {
         try {
           const html = renderV2Document(
             page,
@@ -984,7 +1052,7 @@ export async function ensureDesignSamples(
       const file = path.join(dir, `${key}.png`);
       const artFile = path.join(dir, `${key}-art.png`);
       /* 模板编辑器底图：只保留插画层（隐藏文字面板），保证可编辑版与样张同一张图 */
-      if (force || !fs.existsSync(artFile)) {
+      if (rebuild || !fs.existsSync(artFile)) {
         try {
           const artHtml = renderSketchDocument(
             applyPlatformPolicy([page], "xiaohongshu")[0],
@@ -1004,7 +1072,7 @@ export async function ensureDesignSamples(
           log.warn(`手绘底图生成失败 ${key}: ${String(error)}`);
         }
       }
-      if (force || !fs.existsSync(file)) {
+      if (rebuild || !fs.existsSync(file)) {
         try {
           const html = renderSketchDocument(
             applyPlatformPolicy([page], "xiaohongshu")[0],
@@ -1034,5 +1102,61 @@ export async function ensureDesignSamples(
       }
     }
   }
+  // 插画风格样张：封面 / 内容 / 末页，与真实整页套图同源。
+  for (const style of ART_STYLES) {
+    for (const { kind, label } of pageKinds) {
+      const page = pages.find((p) => p.kind === kind) || pages[0];
+      const key = `${style.key}-${kind}`;
+      const file = path.join(dir, `${key}.png`);
+      if (rebuild || !fs.existsSync(file)) {
+        try {
+          const html = renderMediaDocument(page, style.key, PORTRAIT.width, PORTRAIT.height);
+          const png = await captureHtml(html, PORTRAIT.width, PORTRAIT.height);
+          fs.writeFileSync(file, png);
+        } catch (error) {
+          log.warn(`插画样张生成失败 ${key}: ${String(error)}`);
+        }
+      }
+      if (fs.existsSync(file)) {
+        out.push({
+          style: style.key,
+          name: style.name,
+          layout: kind,
+          layout_name: `插画 · ${label}`,
+          url: `/designs/samples/${key}.png`,
+        });
+      }
+    }
+  }
+  // 旧版排版模板（纸感/便签/杂志/墨黑）样张：与真实整页出图同源。
+  for (const style of CARD_STYLES) {
+    if (!["paper", "ink", "memo", "editorial"].includes(style.key)) continue;
+    for (const { kind, label } of pageKinds) {
+      const page = pages.find((p) => p.kind === kind) || pages[0];
+      const key = `${style.key}-page-${kind}`;
+      const file = path.join(dir, `${key}.png`);
+      if (rebuild || !fs.existsSync(file)) {
+        try {
+          const html = renderMediaDocument(page, style.key, PORTRAIT.width, PORTRAIT.height);
+          const png = await captureHtml(html, PORTRAIT.width, PORTRAIT.height);
+          fs.writeFileSync(file, png);
+        } catch (error) {
+          log.warn(`排版样张生成失败 ${key}: ${String(error)}`);
+        }
+      }
+      if (fs.existsSync(file)) {
+        out.push({
+          style: style.key,
+          name: style.name,
+          tagline: style.tagline,
+          layout: `page-${kind}`,
+          layout_name: label,
+          colors: style.colors,
+          url: `/designs/samples/${key}.png`,
+        });
+      }
+    }
+  }
+  if (rebuild) fs.writeFileSync(versionFile, SAMPLE_VERSION);
   return out;
 }

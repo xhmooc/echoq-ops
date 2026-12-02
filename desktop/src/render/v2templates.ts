@@ -8,6 +8,7 @@
 import { escapeHtml } from "../core/contentText";
 import { buildMotionScript } from "./motion-scripts";
 import type { CardPage } from "./templates";
+import { renderMediaDocument } from "./media";
 
 const esc = (value: unknown): string => escapeHtml(value === null || value === undefined ? "" : String(value));
 
@@ -304,10 +305,13 @@ function v2Deco(style: string): string {
 }
 
 function v2Items(page: CardPage, start = 1): string {
+  // 正文没有序号时只显示圆点，不再硬编号。
+  const showNo = page.numbered === true;
   return page.items
     .map((item, offset) => {
       const text = item.icon ? `${item.icon} ${item.text}` : item.text;
-      return `<div class="v-item"><span class="v-no">${String(start + offset).padStart(2, "0")}</span><p>${esc(text)}</p></div>`;
+      const no = showNo ? String(start + offset).padStart(2, "0") : "·";
+      return `<div class="v-item"><span class="v-no">${no}</span><p>${esc(text)}</p></div>`;
     })
     .join("");
 }
@@ -323,7 +327,7 @@ function v2Toc(page: CardPage, limit = 4): string {
 }
 
 function kicker(style: V2StyleInfo): string {
-  return `<div class="v-kicker">ECHOQ · ${esc(style.tagline.toUpperCase())}</div>`;
+  return `<div class="v-kicker">${esc(style.tagline.toUpperCase())}</div>`;
 }
 
 function foot(page: CardPage, left: string): string {
@@ -358,10 +362,11 @@ function v2Content(page: CardPage, style: V2StyleInfo, layout: string): string {
       foot(page, page.section || "要点");
   }
   if (layout === "strip") {
+    const showNo = page.numbered === true;
     const lines = page.items
       .map(
         (item, offset) =>
-          `<div class="v-line"><span class="v-no">${String(offset + 1).padStart(2, "0")}</span><p>${esc(item.icon ? `${item.icon} ${item.text}` : item.text)}</p></div>`
+          `<div class="v-line"><span class="v-no">${showNo ? String(offset + 1).padStart(2, "0") : "·"}</span><p>${esc(item.icon ? `${item.icon} ${item.text}` : item.text)}</p></div>`
       )
       .join("");
     // section 标题放进 v-head（绝对定位），否则流内块会从 (0,0) 铺满整页、触发越界体检。
@@ -436,8 +441,8 @@ const V2_MOTION_SCRIPT = (duration: number, template: string = "fade-seq"): stri
 export function renderV2Document(
   page: CardPage,
   styleKey: string,
-  layoutKey: string,
-  paletteKey: string,
+  _layoutKey: string,
+  _paletteKey: string,
   width: number,
   height: number,
   safe: { top: number; bottom: number } = { top: 0, bottom: 0 },
@@ -445,34 +450,7 @@ export function renderV2Document(
   motionDuration = 6,
   motionTemplate = "fade-seq"
 ): string {
-  const style = v2StyleInfo(styleKey);
-  const layout = isV2LayoutKey(layoutKey) ? String(layoutKey).trim() : DEFAULT_V2_LAYOUT;
-  const palette = v2Palette(style, paletteKey);
-  const wide = width > height;
-  // M3-c：16:9 横版（landscape 1920×1080）封面走居中构图；2.35:1（1080×460）仍用宽幅 band。
-  const landscape = wide && height >= 800;
-  const body =
-    landscape && page.kind === "cover"
-      ? v2LandscapeCover(page, style)
-      : wide
-        ? v2WideCover(page, style)
-        : page.kind === "cover"
-          ? v2Cover(page, style, layout)
-          : page.kind === "ending"
-            ? v2Ending(page, style)
-            : v2Content(page, style, layout);
-  const css =
-    PAGE_CSS(width, height, safe) +
-    V2_CSS(style.font) +
-    (V2_STYLE_CSS[style.key] || "") +
-    (motion ? V2_MOTION_CSS : "") +
-    `.v2{--bg:${palette.bg};--ink:${palette.ink};--accent:${palette.accent};--soft:${palette.soft}}`;
-  const classes = `page v2 ${style.key} ${layout}${wide ? " wide" : ""}`;
-  return `<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"/>
-<title>${esc(page.title)} · ${esc(style.key)}/${esc(layout)}</title>
-<style>${css}</style></head>
-<body><main class="${classes}">${body}${motion ? V2_MOTION_BAR : ""}</main>${
-    motion ? `<script>${V2_MOTION_SCRIPT(motionDuration, motionTemplate)}</script>` : ""
-  }</body></html>`;
+  // 新规范：旧 v2 模板全部替换为「媒材风格 × 自适应排版」（media.ts → media-engine.ts）。
+  // layout/palette 不再参与排版（版式由内容体积自适应），保留参数兼容调用方。
+  return renderMediaDocument(page, styleKey, width, height, safe, motion, motionDuration, motionTemplate);
 }

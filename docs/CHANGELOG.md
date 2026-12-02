@@ -1,5 +1,24 @@
 # CHANGELOG
 
+## 2026-12-02 · 公众号真实发表、作品管理与标题硬校验（desktop 0.3.3）
+
+- **公众号发表改走后台真实链路**：弃用对 `freepublish/submit` 接口的假设，改为打开公众号后台编辑器页，在底部「发表」→ 确认弹窗里完成提交。默认关闭「群发通知」，平台直接发表、不打扰粉丝；需要群发时手动开启。管理员/运营者微信扫码的窗口会自动显示并等待确认，超时或关闭窗口分别给出明确状态，不再误报成功。
+- **公众号已发布文章删除**：已发表列表支持删除，走后台真实删除操作，删除前需微信扫码验证，避免误删历史文章。
+- **标题按平台上限硬校验**：标题长度统一以发布规格 `spec.title_max` 为准（小红书 20 / 抖音 55 / 公众号 64），超出直接拦截并给出中文原因，不再静默截断或带病提交。
+- **抖音作品回收与已发布数据**：抖音作品管理页支持滚动加载并解析已发布作品；作品列表与已发布记录支持分享数展示与按平台筛选，指标缺失时区分为「平台未返回」而非按 0 处理。
+- **仓库与文档对齐**：移除旧版 Python 运营台与遗留 Electron 壳，前端资源迁至 `desktop/web/`；README / RUNBOOK / ARCHITECTURE 同步为 Electron 单进程链路。
+
+## 2026-11-30 · 稳定性修复线（desktop 0.3.2）
+
+0.3.1 + 登录修复与发布链路加固，收敛到图文主线，隐藏未收口的入口。
+
+- **发布链路修复（真实发布实测）**：小红书签名补传 tier 字段、档位门禁按前缀校验（修复「签名未达到 0101 档位」误杀）；抖音素材路径解析对齐数据目录映射（修复「图片必须位于应用数据目录内」）；公众号登录失效页识别修复（「请重新登录」不再误报为「invalid args」），封面上传接口按候选降级重试，token 每次发布前探测登录态。
+- **抖音发布稳定性**：素材上传等待从 15 分钟收紧到 5 分钟，关键步骤输出进度日志，卡住不再长时间挂起。
+- **平台收敛**：0.3.x 隐藏视频号 / B 站 / 微信贴图（版本门控，0.4.0 自动放开）；隐藏实拍混合图合成、模板创建入口。
+- **定时与排期**：定时预设「每 6 小时」改为「自选时间」，间隔方式收进更多方式；排期日历改为拖动计划卡片改期，与列表/统计同步。
+- **配图与队列**：配图张数估算与出图管线同源，消除数量误报；周看板随计划变更同步；队列支持改发布时间。
+- **验证方式**：定时 → 到点自动执行 → 发布 → 发布记录 → 平台侧清理全链路自动化实测，逐平台真实发布并回收。
+
 ## 2026-11-26 · 全自动运营闭环与模板 / 数据概览修复（desktop 0.3.1）
 
 - **全新机器自动建库**：`db.ts` 内置完整 schema、索引与旧库补列逻辑，首次启动不再需要从旧版复制 `ops.db`。
@@ -12,7 +31,7 @@
 
 ## 2026-11-26 · 仓库清理与文档对齐（desktop 0.3.0）
 
-- **移除旧版**：删除 Python 运营台（`ops/*.py`、`ops/web` 后端、`requirements*`、`run.cmd`、`Dockerfile`）、旧 Electron 壳（`electron/`）、旧打包脚本（`build/*.ps1`、`spec`）与 `vendor/` 下除 `xhs_utils` 外的上游目录；`ops/web/static` 保留为唯一前端资源。
+- **移除旧版**：删除 Python 运营台（`ops/*.py`、`ops/web` 后端、`requirements*`、`run.cmd`、`Dockerfile`）、旧 Electron 壳（`electron/`）、旧打包脚本（`build/*.ps1`、`spec`）与 `vendor/` 下除 `xhs_utils` 外的上游目录；前端资源 `ops/web/static` 迁至 `desktop/web/`。
 - **文档对齐代码**：ARCHITECTURE / RUNBOOK 重写为 Electron 单进程（端口 8711、better-sqlite3、本机 HTTP）；API 修正状态码与鉴权边界（Host/Origin/Referer 校验、写接口 JSON、413/415）；已发布回读改为手动；补齐模板、动效、图组视频、混合图、配乐、设计样张与导出端点。
 - **记录已知限制**：当前不会自动建库（需数据目录已有 `ops.db`）；已发布回读没有 6 小时自动同步；health-check 为简化版。
 - **0.3.0 打包后的修复**（同版本重打包）：过期账号「重新登录」直接拉起扫码；自定义模板编辑器遮挡全部视图与风格选择器分组。
@@ -180,7 +199,7 @@
 ### 自检与文档
 
 - 自检 38 → **43 项**：新增「模型请求硬超时」「离线兜底接管」「后台任务看门狗」「接口超时兜底」；平台接入窗口同期新增「新平台规格与分类」。
-- 更新 `docs/API.md`（`llm_error/retryable`、任务 `deadline_at`、504 约定）、`docs/RUNBOOK.md`（超时配置与排查）、`.env.example`、`README.md`、`DEPLOY.md`、`docs/ARCHITECTURE.md`、`docs/REVIEW.md`。
+- 更新 `docs/API.md`（`llm_error/retryable`、任务 `deadline_at`、504 约定）、`docs/RUNBOOK.md`（超时配置与排查）、`.env.example`、`README.md`、`docs/ARCHITECTURE.md`、`docs/REVIEW.md`。
 
 ## 2026-11-15 · 前端接口缺口收尾
 
@@ -216,7 +235,7 @@
 ### 自检与文档
 
 - 自检 31 → **37 项**：新增「密钥独立存放」「事务嵌套保护」「上传内容校验」「安全响应头」「模拟发布不占限额」「平台话题写法」，并扩充「已发布内容回收」（空指标、截断提示）。
-- 更新 `docs/REVIEW.md` 状态、`docs/API.md` 契约、`docs/RUNBOOK.md` 密钥与配置、`docs/DATA_MODEL.md` 边界、`docs/ARCHITECTURE.md` 数据目录、`.env.example`、`README.md`、`DEPLOY.md`。
+- 更新 `docs/REVIEW.md` 状态、`docs/API.md` 契约、`docs/RUNBOOK.md` 密钥与配置、`docs/DATA_MODEL.md` 边界、`docs/ARCHITECTURE.md` 数据目录、`.env.example`、`README.md`。
 
 ## 2026-11-15
 
@@ -242,7 +261,7 @@
 ### 文档
 
 - 新增 `docs/ARCHITECTURE.md`、`docs/RUNBOOK.md`、`docs/API.md`、`docs/DATA_MODEL.md`、`docs/CHANGELOG.md`、`docs/REVIEW.md`。
-- 更新 `PLATFORMS.md`、`README.md`、`.env.example`、`DEPLOY.md` 的自检数量与新接口。
+- 更新 `PLATFORMS.md`、`README.md`、`.env.example` 的自检数量与新接口。
 
 ### 自检
 

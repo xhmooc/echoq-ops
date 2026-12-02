@@ -1,5 +1,5 @@
 /** 文案规范化与合规检查：与 Python 的 ops/content.py 同名逻辑保持一致。 */
-import { platformMeta, specOf } from "./platform";
+import { platformLabel, platformMeta, specOf } from "./platform";
 
 const RISK_PATTERNS: Array<[RegExp, string]> = [
   [/扣\s*个?\s*1/, "诱导互动：扣1"],
@@ -53,11 +53,63 @@ function shrinkText(text: string, limit: number): string {
   return window.trim();
 }
 
-export function normalizeTitle(title: string, fallback = "", limit?: number): string {
+export function normalizeTitle(title: string, fallback = ""): string {
   let value = String(title || "").trim().replace(/\s+/g, " ");
   value = value.replace(/^[《》"' ]+|[《》"' ]+$/g, "");
   if (!value) value = String(fallback || "").trim();
-  return shrinkText(value, Math.trunc(limit || 20)).replace(/^[，,、：:— ]+|[，,、：:— ]+$/g, "");
+  return value.replace(/^[，,、：:— ]+|[，,、：:— ]+$/g, "");
+}
+
+/** 用户感知的字数：emoji / 代理对算 1 个字，与前端输入框和封面排版保持一致。 */
+export function titleLength(text: unknown): number {
+  return Array.from(String(text ?? "").trim()).length;
+}
+
+/** 标题超过平台发布上限。带稳定错误码，HTTP 层原样透出给前端展示。 */
+export class TitleTooLongError extends Error {
+  readonly status = 400;
+  readonly code = "title_too_long";
+
+  constructor(
+    readonly platform: string,
+    readonly limit: number,
+    readonly actual: number
+  ) {
+    super(`${platformLabel(platform)}标题最多 ${limit} 字，当前 ${actual} 字`);
+    this.name = "TitleTooLongError";
+  }
+
+  /** 前端展示用的稳定字段（不依赖 error 文案）。 */
+  get details(): Record<string, unknown> {
+    return {
+      code: this.code,
+      platform: this.platform,
+      platform_name: platformLabel(this.platform),
+      limit: this.limit,
+      actual: this.actual,
+    };
+  }
+}
+
+/** 生成侧专用：模型/模板产出的标题按平台上限收缩，保证流程能继续。 */
+export function fitTitleToLimit(title: string, fallback: string, limit: number): string {
+  return shrinkText(normalizeTitle(title, fallback), Math.trunc(limit || 20));
+}
+
+/**
+ * 保存侧校验：标题超过平台发布上限时抛 {@link TitleTooLongError}。
+ * 只做清洗、不截断——用户输入原样保留或明确拒绝，绝不悄悄改内容。
+ */
+export function assertTitleFits(
+  title: string,
+  platform: string,
+  limit: number,
+  fallback = ""
+): string {
+  const value = normalizeTitle(title, fallback);
+  const actual = titleLength(value);
+  if (limit > 0 && actual > limit) throw new TitleTooLongError(platform, limit, actual);
+  return value;
 }
 
 export function normalizeTopics(raw: unknown, keyword = "", maxTopics = 6): string[] {
@@ -124,7 +176,8 @@ export function normalizeDraftFields(
 ): { title: string; desc: string; topics: string[]; images: string[]; spec_key: string } {
   const spec = specOf(platform, contentType);
   const topics = normalizeTopics(input.topics);
-  const title = normalizeTitle(input.title, "", spec.title_max);
+  // 保存用户输入：超限直接报错，不静默截断（截断会让用户以为存的是原文）。
+  const title = assertTitleFits(input.title, platform, spec.title_max);
   const body = stripTagLines(normalizeDesc(input.desc, topics, spec.desc_max, platform));
   return {
     title,

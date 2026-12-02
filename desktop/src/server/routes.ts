@@ -1,5 +1,5 @@
 /**
- * 本地 API：真实前端（ops/web/static）在 Electron 里调用的全部端点。
+ * 本地 API：真实前端（desktop/web）在 Electron 里调用的全部端点。
  *
  * 约定与 Python 版一致：成功 {ok:true,data,...}，失败 {ok:false,error}。
  * 迁移期平台发布/图片渲染等重活仍以 Python 版为准，这里先把只读与
@@ -7,7 +7,9 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { now, DATA_DIR, KEY_PATH, DB_PATH, BACKUP_DIR } from "../core/config";
+import { now, DATA_DIR, DB_PATH, BACKUP_DIR, HOST } from "../core/config";
+import { log } from "../core/log";
+import { ensureKey, keyStatus } from "../core/fernet";
 import { execute, queryAll, queryOne } from "../core/db";
 import {
   addCookie,
@@ -27,12 +29,17 @@ import {
   upsertSession,
   type AccountRow,
 } from "../core/accounts";
-import { listPlatforms, platformLabel, normalizePlatform } from "../core/platform";
+import {
+  listPlatforms,
+  platformLabel,
+  normalizePlatform,
+  supportsPublishedSync,
+} from "../core/platform";
 import { HttpError, Router } from "./http";
 import { QrRegistry } from "../platforms/wechat/qr";
-import { checkSession, publishDraft } from "../platforms/wechat/publish";
+import { checkSession, parseNotify, probeCapability, publishDraft, type PublishOutcome } from "../platforms/wechat/publish";
 import { DouyinQrRegistry } from "../platforms/douyin/qr";
-import { checkSession as douyinCheckSession } from "../platforms/douyin/adapter";
+import { checkSession as douyinCheckSession, fetchPublished as douyinFetchPublished } from "../platforms/douyin/adapter";
 import { XhsQrRegistry } from "../platforms/xiaohongshu/qr";
 import { BiliQrRegistry } from "../platforms/bilibili/qr";
 import { checkSession as biliCheckSession } from "../platforms/bilibili/adapter";
@@ -117,6 +124,8 @@ import {
   updateSettings,
 } from "../services/misc";
 import { getTask, submit } from "../services/tasks";
+import { renderCardsForDraft } from "../services/cardBatch";
+import { chooseTemplate } from "../services/cardTemplates";
 import { applyTheme, listThemes, render as renderRich } from "../services/richtext";
 import { checkCopy, generateCopy, generateCopyWithLlm, rewriteCopy } from "../services/copy";
 import { handleUpload } from "../services/uploads";
@@ -208,6 +217,90 @@ function draftOr404(id: number): void {
   if (!row) throw new HttpError(404, `草稿不存在: ${id}`);
 }
 
+/**
+ * 公众号发表：平台要求扫码时提前返回 waiting_verification，窗口保持打开，
+ * 发表流程继续在后台跑完并回写同一条 records，避免出现两条互相矛盾的记录。
+ */
+async function runPublishWithWait(input: {
+  id: number;
+  session: Record<string, unknown>;
+  payload: Parameters<typeof publishDraft>[1];
+  proxy: string;
+  capability: Parameters<typeof publishDraft>[3];
+  notify: boolean;
+}): Promise<PublishOutcome> {
+  let waitingInfo: { message: string; draftId: string } | null = null;
+  let announceWaiting: (() => void) | null = null;
+  const waitingSignal = new Promise<void>((resolve) => {
+    announceWaiting = resolve;
+  });
+  const flow = publishDraft(input.session, input.payload, input.proxy, input.capability, {
+    notify: input.notify,
+    visible: true,
+    onWaitingVerification: (message, draftId) => {
+      waitingInfo = { message, draftId };
+      const resolve = announceWaiting;
+      announceWaiting = null;
+      resolve?.();
+    },
+  });
+  let recordId = 0;
+  void flow.then((outcome) => {
+    if (!recordId) return;
+    try {
+      execute(
+        "UPDATE records SET success=?, message=?, remote_note_id=?, result=? WHERE id=?",
+        outcome.ok ? 1 : 0,
+        outcome.message,
+        String(outcome.result.draft_id || ""),
+        JSON.stringify(outcome.result),
+        recordId
+      );
+      if (outcome.ok && String(outcome.result?.stage || "") === "published") {
+        execute("UPDATE accounts SET last_publish_at=?, updated_at=? WHERE id=?", now(), now(), input.id);
+      }
+    } catch (error) {
+      log.warn(`公众号发表结果回写失败（record ${recordId}）: ${String(error)}`);
+    }
+  });
+
+  const raced = await Promise.race([
+    flow.then((outcome) => ({ kind: "done" as const, outcome })),
+    waitingSignal.then(() => ({ kind: "waiting" as const })),
+  ]);
+  if (raced.kind === "waiting" && waitingInfo) {
+    const info = waitingInfo as { message: string; draftId: string };
+    recordId = execute(
+      "INSERT INTO records(job_id, draft_id, account_id, platform, success, message, remote_note_id, result, created_at) " +
+        "VALUES(NULL, NULL, ?, 'wechat_mp', 0, ?, ?, ?, ?)",
+      input.id,
+      info.message,
+      info.draftId,
+      JSON.stringify({
+        action: "publish",
+        stage: "waiting_verification",
+        draft_id: info.draftId,
+        submitted: "unknown",
+        notify: input.notify,
+      }),
+      now()
+    );
+    return {
+      ok: true,
+      message: info.message,
+      result: {
+        action: "publish",
+        stage: "waiting_verification",
+        draft_id: info.draftId,
+        submitted: "unknown",
+        notify: input.notify,
+      },
+      kind: "",
+    };
+  }
+  return raced.kind === "done" ? raced.outcome : await flow;
+}
+
 function csvResponse(res: import("node:http").ServerResponse, filename: string, rows: string[][]): void {
   const body = rows
     .map((line) =>
@@ -290,7 +383,6 @@ function diagnoseAccount(row: AccountRow): Record<string, unknown> {
     ended_at: risk.ended_at,
   }));
   const today = Number(item?.published_today || 0);
-  const platform = String(row.platform || "xiaohongshu");
   const checklist = [
     { key: "login", label: "登录态", ok: row.status === "healthy", hint: item?.status_text },
     { key: "enabled", label: "账号启用", ok: Boolean(row.enabled), hint: row.enabled ? "已启用" : "已停用" },
@@ -343,8 +435,69 @@ function diagnoseAccount(row: AccountRow): Record<string, unknown> {
     recent_records: records,
     risk_events: riskEvents,
     checklist,
-    platform,
+    platform: String(row.platform || "xiaohongshu"),
   };
+}
+
+/** 同步单个账号的已发布作品；只支持真正实现回读的平台。 */
+async function syncOneAccount(
+  row: AccountRow,
+  pages: number
+): Promise<{ synced: number; error: string }> {
+  if (!supportsPublishedSync(row.platform)) {
+    return {
+      synced: 0,
+      error: `${platformLabel(row.platform)} 的作品回读尚未实现`,
+    };
+  }
+  const id = Number(row.id);
+  let cursor: unknown = 0;
+  let synced = 0;
+  let error = "";
+  for (let page = 0; page < pages; page += 1) {
+    if (row.platform === "douyin") {
+      // 抖音作品管理页通过滚动一次性加载，不提供翻页游标；一次拉够即可。
+      const result = await douyinFetchPublished(decryptSession(row), {
+        limit: Math.max(50, Math.min(100, pages * 30)),
+        proxy: row.proxy || "",
+      });
+      if (!result.ok) {
+        error = result.message;
+        markSyncError(id, error);
+        break;
+      }
+      synced += savePublished(id, "douyin", result.items);
+      if (result.state) saveSession(id, result.state);
+      break;
+    }
+    if (row.platform === "xiaohongshu") {
+      const result = await xhsFetchPublished(row, cursor, 30);
+      if (!result.ok) {
+        error = result.message;
+        markSyncError(id, error);
+        break;
+      }
+      synced += savePublished(id, "xiaohongshu", result.items as never);
+      if (result.next_cursor === null) break;
+      cursor = result.next_cursor;
+      continue;
+    }
+    const result = await fetchPublished(decryptSession(row), {
+      cursor: Number(cursor || 0),
+      limit: 30,
+      proxy: row.proxy || "",
+    });
+    if (!result.ok) {
+      error = result.message;
+      markSyncError(id, error);
+      break;
+    }
+    synced += savePublished(id, row.platform, result.items);
+    if (result.state) saveSession(id, result.state);
+    if (!result.next_cursor) break;
+    cursor = result.next_cursor;
+  }
+  return { synced, error };
 }
 
 export function buildRouter(): Router {
@@ -352,19 +505,24 @@ export function buildRouter(): Router {
 
   // ---------------------------------------------------------------- 站点
   router.get("/api/health", () => {
-    const inside = KEY_PATH.startsWith(DATA_DIR);
+    const key = keyStatus();
+    const inside = key.path.startsWith(DATA_DIR);
+    // 服务是否只对本机开放，按实际监听地址判断，而不是写死常量。
+    const loopback = HOST === "127.0.0.1" || HOST === "localhost" || HOST === "::1";
     return ok({
       status: "ok",
       engine: "node",
       data_dir: DATA_DIR,
       db: { path: DB_PATH, exists: fs.existsSync(DB_PATH) },
       key: {
-        path: KEY_PATH,
-        exists: fs.existsSync(KEY_PATH),
+        path: key.path,
+        exists: key.exists,
+        valid: key.valid,
         outside_data_dir: !inside,
-        restricted: true,
-        warning: fs.existsSync(KEY_PATH) ? "" : "密钥尚未生成，扫码保存账号时会提示",
+        restricted: loopback,
+        warning: key.warning,
       },
+      host: HOST,
     });
   });
   router.get("/api/overview", () => ok(overview()));
@@ -444,7 +602,12 @@ export function buildRouter(): Router {
     ) {
       throw new HttpError(400, "该平台暂不支持扫码登录，请粘贴 Cookie 接入");
     }
-    if (!fs.existsSync(KEY_PATH)) throw new HttpError(400, `未找到 Cookie 加密密钥：${KEY_PATH}`);
+    // 缺文件时先自动生成；只有生成失败（如目录不可写）才在出码前返回 400。
+    try {
+      ensureKey();
+    } catch (error) {
+      throw new HttpError(400, error instanceof Error ? error.message : String(error));
+    }
     const proxy = String(ctx.body.proxy || "");
     if (platform === "douyin") return ok(await douyinRegistry.start(proxy));
     if (platform === "xiaohongshu") return ok(await xhsQrRegistry.start(proxy));
@@ -453,7 +616,7 @@ export function buildRouter(): Router {
     return ok(await registry.start(proxy));
   });
   router.get("/api/accounts/qr/:sid", (ctx) => ok(pickQrSession(ctx.params.sid).payload()));
-  router.post("/api/accounts/qr/:sid/save", (ctx) => {
+  router.post("/api/accounts/qr/:sid/save", async (ctx) => {
     const sid = ctx.params.sid;
     const isDouyin = sid.startsWith("dy");
     const isXhs = sid.startsWith("xhs");
@@ -511,6 +674,20 @@ export function buildRouter(): Router {
     else if (isBili) biliQrRegistry.drop(sid);
     else if (isChannels) channelsQrRegistry.drop(sid);
     else registry.drop(sid);
+    // 公众号刚拿到登录态，顺手探测能否直接发表，省得用户再点一次「巡检」。
+    if (platform === "wechat_mp") {
+      try {
+        const probed = await probeCapability(state, "");
+        execute(
+          "UPDATE accounts SET publish_capability=?, updated_at=? WHERE id=?",
+          JSON.stringify(probed.capability),
+          now(),
+          Number(account.id)
+        );
+      } catch {
+        /* 探测失败不影响保存账号 */
+      }
+    }
     return ok(account);
   });
   router.post("/api/accounts/qr/:sid/window", (ctx) =>
@@ -537,7 +714,9 @@ export function buildRouter(): Router {
             : row.platform === "wechat_channels"
               ? await channelsCheckSession(decryptSession(row), row.proxy || "")
               : await checkSession(decryptSession(row), row.proxy || "");
-    markChecked(id, Boolean(result.ok), result.message || "");
+    // 「检查中」不是失败，不能把账号标成异常。
+    const checking = Boolean((result as { checking?: boolean }).checking);
+    if (!checking) markChecked(id, Boolean(result.ok), result.message || "");
     if (result.ok) {
       saveProfile(id, {
         nickname: result.nickname,
@@ -546,7 +725,34 @@ export function buildRouter(): Router {
         avatar: result.avatar,
       });
     }
-    return ok(result);
+    // 公众号顺带探测「能否直接发表」；探不到就存 unknown，界面明确展示。
+    let capability: unknown = null;
+    if (row.platform === "wechat_mp" && result.ok) {
+      const probed = await probeCapability(decryptSession(row), row.proxy || "");
+      capability = probed.capability;
+      execute(
+        "UPDATE accounts SET publish_capability=?, updated_at=? WHERE id=?",
+        JSON.stringify(probed.capability),
+        now(),
+        id
+      );
+    }
+    return ok({ ...result, capability });
+  });
+  router.get("/api/accounts/:id/capability", async (ctx) => {
+    const id = intParam(ctx.params.id, "账号 ID");
+    const row = accountOr404(id);
+    if (row.platform !== "wechat_mp") {
+      return ok({ platform: row.platform, capability: null, message: "只有公众号区分存草稿/直接发表" });
+    }
+    const probed = await probeCapability(decryptSession(row), row.proxy || "");
+    execute(
+      "UPDATE accounts SET publish_capability=?, updated_at=? WHERE id=?",
+      JSON.stringify(probed.capability),
+      now(),
+      id
+    );
+    return ok({ platform: row.platform, capability: probed.capability, message: probed.message });
   });
   router.post("/api/accounts/:id/proxy-test", async (ctx) => {
     const id = intParam(ctx.params.id, "账号 ID");
@@ -575,7 +781,14 @@ export function buildRouter(): Router {
     const id = intParam(ctx.params.id, "账号 ID");
     const row = accountOr404(id);
     if (row.platform !== "wechat_mp") throw new HttpError(400, "当前节点只支持公众号发布");
+    // 公众号必须显式选择动作，避免旧界面（只写了「保存草稿」）被直接发表。
+    const action = String(ctx.body.action || "").trim().toLowerCase();
+    if (action !== "draft" && action !== "publish") {
+      throw new HttpError(400, "请明确选择 action=draft（保存草稿）或 action=publish（直接发送）");
+    }
     const session = decryptSession(row);
+    // 群发通知默认关闭：只发布不推送、不触发微信验证；需要推送必须显式传 notify=true。
+    const notify = parseNotify(ctx.body.notify);
     const payload = {
       title: String(ctx.body.title || ""),
       desc: String(ctx.body.desc || ""),
@@ -583,9 +796,38 @@ export function buildRouter(): Router {
       wx_theme: String(ctx.body.wx_theme || ""),
       images: Array.isArray(ctx.body.images) ? (ctx.body.images as unknown[]).map(String) : [],
       content_type: String(ctx.body.content_type || "long_article"),
+      // draft 只存草稿；publish 直接发表，两者都由调用方显式选择。
+      action,
+      notify,
     };
-    const outcome = await publishDraft(session, payload, row.proxy || "");
+    let capability = null;
+    try {
+      const parsed = JSON.parse(String(row.publish_capability || "{}"));
+      if (parsed && typeof parsed === "object" && Object.keys(parsed).length) {
+        capability = parsed;
+      }
+    } catch {
+      capability = null;
+    }
+    const outcome = await runPublishWithWait({
+      id,
+      session,
+      payload,
+      proxy: row.proxy || "",
+      capability,
+      notify,
+    });
     const draftId = String(outcome.result.draft_id || "");
+    if (String(outcome.result.stage || "") === "waiting_verification") {
+      // 扫码期间的占位记录已由 runPublishWithWait 写入，并在后台完成后回写同一条。
+      return ok({
+        ok: true,
+        waiting: true,
+        message: outcome.message,
+        result: outcome.result,
+        kind: "",
+      });
+    }
     execute(
       "INSERT INTO records(job_id, draft_id, account_id, platform, success, message, remote_note_id, result, created_at) " +
         "VALUES(NULL, NULL, ?, 'wechat_mp', ?, ?, ?, ?, ?)",
@@ -596,7 +838,11 @@ export function buildRouter(): Router {
       JSON.stringify(outcome.result),
       now()
     );
-    if (outcome.ok) execute("UPDATE accounts SET last_publish_at=?, updated_at=? WHERE id=?", now(), now(), id);
+    if (outcome.ok) {
+      // 只有真正发表成功才占额度/更新最近发表时间；存草稿不算发布。
+      const published = String(outcome.result?.stage || "") === "published";
+      if (published) execute("UPDATE accounts SET last_publish_at=?, updated_at=? WHERE id=?", now(), now(), id);
+    }
     return ok({ ok: outcome.ok, message: outcome.message, result: outcome.result, kind: outcome.kind || "" });
   });
 
@@ -764,8 +1010,8 @@ export function buildRouter(): Router {
       })
     )
   );
-  router.post("/api/copy/rewrite", (ctx) => {
-    const result = rewriteCopy(String(ctx.body.title || ""), String(ctx.body.desc || ctx.body.body || ""), {
+  router.post("/api/copy/rewrite", async (ctx) => {
+    const result = await rewriteCopy(String(ctx.body.title || ""), String(ctx.body.desc || ctx.body.body || ""), {
       angle: String(ctx.body.angle || ""),
       tone: String(ctx.body.tone || ""),
       platform: String(ctx.body.platform || ""),
@@ -838,10 +1084,17 @@ export function buildRouter(): Router {
     const platform = String(ctx.body.platform || "");
     const accountId = ctx.body.account_id ? Number(ctx.body.account_id) : null;
     const product = ctx.body.product === undefined || ctx.body.product === null ? null : Boolean(ctx.body.product);
+    // 「同时配图」以前被忽略，导致草稿 0 图、入队必失败；这里真正执行并显式回报失败。
+    const withCards = Boolean(ctx.body.with_cards);
+    const cardConfig: Record<string, unknown> = {
+      card_style_mode: ctx.body.card_style_mode ?? "random",
+      card_style: ctx.body.card_style,
+      card_style_pool: ctx.body.card_style_pool,
+    };
     const task = submit(
       "drafts",
-      `drafts:${ids.join(",")}:${platform}`,
-      () => {
+      `drafts:${ids.join(",")}:${platform}:${withCards ? "cards" : "text"}`,
+      async () => {
         const drafts: Record<string, unknown>[] = [];
         for (const topicId of ids) {
           const topic = getTopic(topicId);
@@ -864,7 +1117,25 @@ export function buildRouter(): Router {
               source_note: "AI 生成（本地模板）",
             });
             execute("UPDATE topics SET status='used', updated_at=? WHERE id=?", now(), topicId);
-            drafts.push(draft);
+            if (!withCards) {
+              drafts.push(draft);
+              continue;
+            }
+            // 每篇单独选一次模板；renderDesignCards 一次出齐该篇所有页面，天然一致。
+            const choice = chooseTemplate(cardConfig);
+            const outcome = await renderCardsForDraft(
+              Number(draft.id),
+              choice.style,
+              (id, style) =>
+                renderDesignCards(id, style, { platform: String(draft.platform || "") } as never)
+            );
+            drafts.push({
+              ...draft,
+              images: outcome.images,
+              card_style: outcome.card_style,
+              ...(choice.fallback ? { cards_warning: choice.fallback_reason } : {}),
+              ...(outcome.cards_error ? { cards_error: outcome.cards_error } : {}),
+            });
           }
         }
         return drafts;
@@ -874,11 +1145,11 @@ export function buildRouter(): Router {
     return { ...ok(task), status_code: 202 };
   });
   router.get("/api/tasks/:id", (ctx) => ok(getTask(ctx.params.id)));
-  router.post("/api/drafts/:id/convert", (ctx) => {
+  router.post("/api/drafts/:id/convert", async (ctx) => {
     const id = intParam(ctx.params.id, "草稿 ID");
     const draft = getDraft(id);
     const target = normalizePlatform(ctx.body.target_platform || draft.platform);
-    const copy = rewriteCopy(String(draft.title || ""), String(draft.desc || ""), {
+    const copy = await rewriteCopy(String(draft.title || ""), String(draft.desc || ""), {
       tone: String(ctx.body.tone || ""),
       platform: target,
     });
@@ -896,10 +1167,10 @@ export function buildRouter(): Router {
   router.post("/api/drafts/:id/switch-platform", (ctx) =>
     ok(switchPlatform(intParam(ctx.params.id, "草稿 ID"), String(ctx.body.platform || ""), String(ctx.body.content_type || "")))
   );
-  router.post("/api/drafts/:id/rewrite", (ctx) => {
+  router.post("/api/drafts/:id/rewrite", async (ctx) => {
     const id = intParam(ctx.params.id, "草稿 ID");
     const draft = getDraft(id);
-    const copy = rewriteCopy(String(draft.title || ""), String(draft.desc || ""), {
+    const copy = await rewriteCopy(String(draft.title || ""), String(draft.desc || ""), {
       angle: String(ctx.body.angle || ""),
       tone: String(ctx.body.tone || ""),
       platform: String(ctx.body.platform || draft.platform || ""),
@@ -1139,7 +1410,23 @@ export function buildRouter(): Router {
     if (typeof rawAccounts === "string") rawAccounts = rawAccounts.split(",").filter((item) => item.trim());
     const accountIds = (Array.isArray(rawAccounts) ? rawAccounts : []).map((item) => Number(item)).filter(Boolean);
     const accountId = ctx.body.account_id ? Number(ctx.body.account_id) : null;
-    const jobs = enqueueMany(draftIds, accountId, accountIds, ctx.body.scheduled_at || 0);
+    // 公众号必须显式选择动作：既不偷偷存草稿，也不替用户直接发出去。
+    const needsWechatAction = draftIds.some((id) => {
+      draftOr404(id);
+      const row = queryOne<{ platform?: string }>(
+        "SELECT platform FROM drafts WHERE id = ?",
+        id
+      );
+      return String(row?.platform || "") === "wechat_mp";
+    });
+    const rawAction = String(ctx.body.action || "").trim().toLowerCase();
+    if (needsWechatAction && rawAction !== "draft" && rawAction !== "publish") {
+      throw new HttpError(
+        400,
+        "公众号草稿入队必须指定 action=draft（保存草稿）或 action=publish（直接发送）"
+      );
+    }
+    const jobs = enqueueMany(draftIds, accountId, accountIds, ctx.body.scheduled_at || 0, rawAction);
     return ok(jobs, { total: jobs.length });
   });
   router.post("/api/jobs/:id/cancel", (ctx) => ok(cancelJob(intParam(ctx.params.id, "任务 ID"))));
@@ -1265,56 +1552,27 @@ export function buildRouter(): Router {
     let ids = (Array.isArray(rawIds) ? rawIds : []).map((item) => Number(item)).filter(Boolean);
     if (!ids.length) {
       ids = queryAll<{ id: number }>(
-        "SELECT id FROM accounts WHERE enabled=1 AND platform IN ('wechat_mp','xiaohongshu') ORDER BY id"
+        "SELECT id FROM accounts WHERE enabled=1 AND platform IN ('wechat_mp','xiaohongshu','douyin') ORDER BY id"
       ).map((row) => Number(row.id));
     }
     if (!ids.length) throw new HttpError(400, "没有可回读的账号");
     ids.forEach((id) => accountOr404(id));
-    const pages = Math.max(1, Math.min(20, Number(ctx.body.pages || 2)));
+    const syncMaxPages = Math.max(1, Number(process.env.OPS_SYNC_MAX_PAGES || 20));
+    const pages = Math.max(1, Math.min(syncMaxPages, Number(ctx.body.pages || 2)));
     const results: Record<string, unknown>[] = [];
     let total = 0;
     let okCount = 0;
     for (const id of ids) {
       const row = accountOr404(id);
-      let cursor: unknown = 0;
-      let synced = 0;
-      let error = "";
-      for (let page = 0; page < pages; page += 1) {
-        if (row.platform === "xiaohongshu") {
-          const result = await xhsFetchPublished(row, cursor, 30);
-          if (!result.ok) {
-            error = result.message;
-            markSyncError(id, error);
-            break;
-          }
-          synced += savePublished(id, "xiaohongshu", result.items as never);
-          if (result.next_cursor === null) break;
-          cursor = result.next_cursor;
-          continue;
-        }
-        const result = await fetchPublished(decryptSession(row), {
-          cursor: Number(cursor || 0),
-          limit: 30,
-          proxy: row.proxy || "",
-        });
-        if (!result.ok) {
-          error = result.message;
-          markSyncError(id, error);
-          break;
-        }
-        synced += savePublished(id, "wechat_mp", result.items);
-        if (result.state) saveSession(id, result.state);
-        if (!result.next_cursor) break;
-        cursor = result.next_cursor;
-      }
-      total += synced;
-      if (!error) okCount += 1;
+      const outcome = await syncOneAccount(row, pages);
+      total += outcome.synced;
+      if (!outcome.error) okCount += 1;
       results.push({
         account_id: id,
         platform: row.platform,
-        ok: !error,
-        synced,
-        message: error || `已同步 ${synced} 篇`,
+        ok: !outcome.error,
+        synced: outcome.synced,
+        message: outcome.error || `已同步 ${outcome.synced} 篇`,
       });
     }
     return ok({
@@ -1325,18 +1583,88 @@ export function buildRouter(): Router {
       message: `已同步 ${ids.length} 个账号，新增 ${total} 篇`,
     });
   });
-  router.post("/api/published/sync-all", (ctx) => ok({ synced: 0, message: "请使用「同步数据」按钮，Node 版会同步全部公众号账号" }));
-  router.post("/api/published/health-check", (ctx) => {
-    const accountId = Number(ctx.body.account_id || 0);
-    const rows = queryAll<{ n: number }>(
-      accountId
-        ? "SELECT COUNT(*) AS n FROM published_notes WHERE account_id=?"
-        : "SELECT COUNT(*) AS n FROM published_notes",
-      ...(accountId ? [accountId] : [])
+  router.post("/api/published/sync-all", async (ctx) => {
+    const pages = Math.max(
+      1,
+      Math.min(
+        Math.max(1, Number(process.env.OPS_SYNC_MAX_PAGES || 20)),
+        Number(ctx.body.pages || 2)
+      )
     );
+    // 真正遍历所有启用账号；未实现回读的平台逐个返回明确错误，不静默跳过。
+    const rows = queryAll<AccountRow>(
+      "SELECT * FROM accounts WHERE enabled=1 ORDER BY id"
+    );
+    const results: Record<string, unknown>[] = [];
+    let total = 0;
+    let okCount = 0;
+    for (const row of rows) {
+      const outcome = await syncOneAccount(row, pages);
+      total += outcome.synced;
+      if (!outcome.error) okCount += 1;
+      results.push({
+        account_id: Number(row.id),
+        platform: row.platform,
+        ok: !outcome.error,
+        synced: outcome.synced,
+        message: outcome.error || `已同步 ${outcome.synced} 篇`,
+      });
+    }
     return ok({
-      checked: Number(rows[0]?.n || 0),
-      message: "已完成列表巡检；平台侧删除/隐藏检测尚未迁移到 Node 版",
+      account_ids: rows.map((row) => Number(row.id)),
+      synced: total,
+      ok_count: okCount,
+      results,
+      message: `已遍历 ${rows.length} 个启用账号，新增 ${total} 篇`,
+    });
+  });
+  router.post("/api/published/health-check", async (ctx) => {
+    const accountId = Number(ctx.body.account_id || 0);
+    const pages = Math.max(1, Math.min(5, Number(ctx.body.pages || 2)));
+    const rows = accountId
+      ? [accountOr404(accountId)]
+      : queryAll<AccountRow>(
+          "SELECT * FROM accounts WHERE enabled=1 AND platform IN ('wechat_mp','xiaohongshu','douyin') ORDER BY id"
+        );
+    const results: Record<string, unknown>[] = [];
+    let synced = 0;
+    let notes = 0;
+    let zeroViews = 0;
+    let noData = 0;
+    for (const row of rows) {
+      // 真实检测：先拉平台列表并重算 health_state，而不是只数本地行数。
+      const outcome = await syncOneAccount(row, pages);
+      synced += outcome.synced;
+      const stats =
+        queryOne<{ total: number; zero: number; unknown: number }>(
+          "SELECT COUNT(*) AS total, " +
+            "SUM(CASE WHEN health_state='zero_views' THEN 1 ELSE 0 END) AS zero, " +
+            "SUM(CASE WHEN health_state='unknown' THEN 1 ELSE 0 END) AS unknown " +
+            "FROM published_notes WHERE account_id=?",
+          Number(row.id)
+        ) || { total: 0, zero: 0, unknown: 0 };
+      notes += Number(stats.total || 0);
+      zeroViews += Number(stats.zero || 0);
+      noData += Number(stats.unknown || 0);
+      results.push({
+        account_id: Number(row.id),
+        platform: row.platform,
+        ok: !outcome.error,
+        synced: outcome.synced,
+        notes: Number(stats.total || 0),
+        zero_views: Number(stats.zero || 0),
+        no_data: Number(stats.unknown || 0),
+        message: outcome.error || "检测完成",
+      });
+    }
+    return ok({
+      checked: rows.length,
+      notes,
+      synced,
+      zero_views: zeroViews,
+      no_data: noData,
+      results,
+      message: `已巡检 ${rows.length} 个账号、${notes} 条已发布内容`,
     });
   });
   router.post("/api/published/delete", async (ctx) =>

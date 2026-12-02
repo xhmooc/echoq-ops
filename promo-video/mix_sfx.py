@@ -5,7 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-SFX_DIR = Path(r"C:\Users\徐豪\.trae-cn\skills\huashu-design\assets\sfx")
+SFX_DIR = Path.home() / ".trae-cn" / "skills" / "huashu-design" / "assets" / "sfx"
 
 inp, table, out = sys.argv[1], sys.argv[2], sys.argv[3]
 
@@ -39,10 +39,11 @@ for line in Path(table).read_text(encoding="utf-8").splitlines():
     filters.append(f"[{idx}:a]adelay={ms}:all=1,volume={db}dB[s{idx}]")
     mix += f"[s{idx}]"
     idx += 1
-n = idx - (1 if has_audio else 0)
+n = idx - 1
 if n == 0:
     sys.exit("cue 表为空")
-filters.append(f"{mix}amix=inputs={idx}:normalize=0,apad=whole_dur={dur}[aout]")
+streams = n + (1 if has_audio else 0)
+filters.append(f"{mix}amix=inputs={streams}:normalize=0,apad=whole_dur={dur}[aout]")
 
 cmd += ["-filter_complex", ";".join(filters), "-map", "0:v", "-map", "[aout]",
         "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", out]

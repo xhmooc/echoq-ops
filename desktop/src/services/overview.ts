@@ -2,6 +2,9 @@
 import { now } from "../core/config";
 import { queryAll, queryOne } from "../core/db";
 import { listRecords, queueReasons } from "./queue";
+import { workerStatus } from "./worker";
+import { schedulerStatus } from "./schedulerEngine";
+import { parseTruthyFlag } from "../core/envFlags";
 
 function scalar(sql: string, ...args: unknown[]): number {
   const row = queryOne<Record<string, number>>(sql, ...args);
@@ -76,8 +79,8 @@ export function overview(): Record<string, unknown> {
       expired_accounts: byStatus.expired || 0,
     },
     queue: queueReasons(),
-    worker: { running: false, last_tick_at: 0 },
-    scheduler: { running: false, last_tick_at: 0 },
+    worker: workerStatus(),
+    scheduler: schedulerStatus(),
     schedules: {
       total: scalar("SELECT COUNT(*) FROM schedules"),
       enabled: scalar("SELECT COUNT(*) FROM schedules WHERE enabled=1"),
@@ -85,7 +88,7 @@ export function overview(): Record<string, unknown> {
       running: scalar("SELECT COUNT(*) FROM schedules WHERE running=1"),
     },
     records: listRecords(8, 0),
-    dry_run: String(process.env.OPS_DRY_RUN || "").toLowerCase() in ["1", "true", "yes", "on"],
+    dry_run: parseTruthyFlag(process.env.OPS_DRY_RUN),
     server_time: now(),
   };
 }

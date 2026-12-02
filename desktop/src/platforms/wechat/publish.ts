@@ -1,8 +1,14 @@
 /**
- * 公众号发布：只写草稿（与 Python 版同一策略）。
+ * 公众号发布：支持「仅存草稿」与「直接发表」两种动作。
  *
- * 平台没有稳定的群发接口，自动「发表」会把失败伪装成成功；这里保存到
- * 草稿箱并明确告知用户去后台人工确认。
+ * - action=draft：只建草稿，不占发表额度；
+ * - action=publish：建草稿 → 后台编辑器 UI 发表（见 ui-publish.ts）→ 已发表列表确认。
+ *
+ * 发表默认 notify=false：只发布、不群发通知，平台不会要求微信扫码。
+ * 只有调用方显式传 notify=true 才会打开「群发通知」；此时平台要求扫码的，
+ * 会通过 onWaitingVerification 上报并保持窗口，由人工扫码后继续。
+ * 提交后拿不到明确结果的（超时、扫码未完成），一律返回 `kind:"network"` +
+ * `submitted:"unknown"`，由发布队列转成「待确认」，绝不自动重试。
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -11,10 +17,14 @@ import { log } from "../../core/log";
 import {
   PlatformFailure,
   WeChatClient,
+  isLoginExpiredPage,
   responseJson,
   type WxResponse,
 } from "./client";
 import { avatarFromHtml, findField, parseAccount } from "./parser";
+import { captureTextEvidence } from "../../services/evidence";
+import { detectCapability, type WechatCapability } from "./capability";
+import { publishViaEditor } from "./ui-publish";
 
 const COVER_MAX_BYTES = 10 * 1024 * 1024;
 const IMAGE_SUFFIXES = new Set([".jpg", ".jpeg", ".png"]);
@@ -26,11 +36,41 @@ export interface PublishPayload {
   wx_theme?: string;
   images?: string[];
   content_type?: string;
-}export interface PublishOutcome {
+  /** draft=只存草稿；publish=直接发表。缺省按 publish 处理，不静默降级。 */
+  action?: string;
+  /** 是否群发通知（推送给粉丝）。默认 false，只发布不推送、不触发微信验证。 */
+  notify?: boolean;
+}
+
+export interface PublishOptions {
+  /** 是否群发通知，缺省 false。 */
+  notify?: boolean;
+  /** 发表窗口是否一开始就显示；发生扫码验证时总会显示。 */
+  visible?: boolean;
+  /** 等待扫码验证的上限，默认 5 分钟。 */
+  timeoutMs?: number;
+  /** 平台要求微信扫码时回调，参数为提示文案与草稿 ID。 */
+  onWaitingVerification?: (message: string, draftId: string) => void;
+}
+
+export interface PublishOutcome {
   ok: boolean;
   message: string;
   result: Record<string, unknown>;
   kind?: string;
+}
+
+export type PublishAction = "draft" | "publish";
+
+export function parsePublishAction(value: unknown): PublishAction {
+  return String(value ?? "").trim().toLowerCase() === "draft" ? "draft" : "publish";
+}
+
+/** 群发通知默认关闭：只有显式传 true/1/yes/on 才算要推送。 */
+export function parseNotify(value: unknown): boolean {
+  if (value === true) return true;
+  const text = String(value ?? "").trim().toLowerCase();
+  return ["1", "true", "yes", "on"].includes(text);
 }
 
 export function validatePayload(payload: PublishPayload): string[] {
@@ -54,16 +94,25 @@ export function validatePayload(payload: PublishPayload): string[] {
       problems.push(`封面文件不存在：${file}`);
     }
   }
-  const requested = String((payload as Record<string, unknown>).action || "").trim();
-  if (requested && requested !== "draft") {
-    problems.push("公众号只支持保存草稿；群发/发表请在公众号后台人工完成");
+  const requested = String(payload.action || "").trim().toLowerCase();
+  if (requested && requested !== "draft" && requested !== "publish") {
+    problems.push(`公众号发布动作只支持 draft（存草稿）或 publish（直接发表），收到：${requested}`);
   }
   return problems;
 }
 
 export async function ensureTokenAsync(client: WeChatClient): Promise<void> {
-  if (client.token) return;
-  const response = await client.get("/cgi-bin/home", { t: "home/index", lang: "zh_CN" });
+  // 不论本地是否已有 token 都探测一次后台首页：旧 token 配失效会话调发布接口
+  // 只会得到「invalid args」这类误导性错误，必须先确认登录态仍然有效。
+  // 注意：首页必须带 token 参数访问（哪怕为空），不带会被直接跳到登录页。
+  const response = await client.get("/cgi-bin/home", {
+    t: "home/index",
+    lang: "zh_CN",
+    token: client.token,
+  });
+  if (response.url.includes("login") || isLoginExpiredPage(response.text)) {
+    throw new PlatformFailure("auth", "公众号登录态已失效，请重新扫码登录");
+  }
   const info = parseAccount(response.text, response.url);
   if (info.token) client.token = info.token;
   if (info.ticket) client.sessionData.ticket = info.ticket;
@@ -170,8 +219,19 @@ export async function uploadCover(
       last = error instanceof PlatformFailure ? error : null;
       continue;
     }
+    let payload: Record<string, unknown>;
     try {
-      const payload = responseJson(response, "upload_cover");
+      payload = responseJson(response, "upload_cover");
+    } catch (error) {
+      // 平台拒绝了本次上传（ret!=0，未产生素材）：换下一个候选接口是安全的。
+      if (error instanceof PlatformFailure) {
+        last = error;
+        if (error.kind === "auth") throw error;
+        continue;
+      }
+      throw error;
+    }
+    try {
       let cdnUrl = findField(payload, ["cdn_url", "cdnurl", "cdnUrl", "url", "img_url", "file_url"]);
       let fileId = findField(payload, [
         "media_id",
@@ -196,7 +256,7 @@ export async function uploadCover(
       }
       return { cdn_url: cdnUrl, file_id: fileId };
     } catch (error) {
-      // 已收到接口响应但解析失败时不再换接口：换接口会重复上传同一素材。
+      // 已收到成功响应但解析失败时不再换接口：换接口会重复上传同一素材。
       if (error instanceof PlatformFailure) throw error;
       throw new PlatformFailure(
         "platform",
@@ -338,10 +398,64 @@ async function createDraft(
   return draftId;
 }
 
+/** 读取后台首页推断账号能力；拿不到就返回 unknown，由调用方明确提示。 */
+export async function probeCapability(
+  session: Record<string, unknown>,
+  proxy = ""
+): Promise<{ ok: boolean; capability: WechatCapability; message: string }> {
+  const client = new WeChatClient(session, proxy);
+  try {
+    // 首页必须带 token 访问：不带 token 会跳到登录页，误判成「登录态已失效」。
+    const response = await client.get("/cgi-bin/home", {
+      t: "home/index",
+      lang: "zh_CN",
+      token: client.token,
+    });
+    if (response.url.includes("login") || isLoginExpiredPage(response.text)) {
+      return {
+        ok: false,
+        capability: detectCapability(""),
+        message: "公众号登录态已失效，请重新扫码登录",
+      };
+    }
+    const info = parseAccount(response.text, response.url);
+    if (info.token) client.token = info.token;
+    let capability = detectCapability(response.text);
+    // 首页通常没有账号类型/认证字段，再读一次「账号详情」页（只读）补齐。
+    if (capability.account_type === "unknown" && capability.verified === null) {
+      try {
+        const settings = await client.get("/cgi-bin/settingpage", {
+          t: "setting/index",
+          action: "index",
+          lang: "zh_CN",
+          token: client.token,
+        });
+        if (!settings.url.includes("login") && !isLoginExpiredPage(settings.text)) {
+          const better = detectCapability(settings.text);
+          if (better.account_type !== "unknown" || better.verified !== null) capability = better;
+        }
+      } catch {
+        /* 详情页拿不到时保持 unknown，不阻塞其它流程 */
+      }
+    }
+    return { ok: true, capability, message: capability.detail };
+  } catch (error) {
+    return {
+      ok: false,
+      capability: detectCapability(""),
+      message: error instanceof PlatformFailure ? error.message : "公众号能力检测失败",
+    };
+  } finally {
+    client.close();
+  }
+}
+
 export async function publishDraft(
   session: Record<string, unknown>,
   payload: PublishPayload,
-  proxy = ""
+  proxy = "",
+  capability: WechatCapability | null = null,
+  options: PublishOptions = {}
 ): Promise<PublishOutcome> {
   const problems = validatePayload(payload);
   if (problems.length) {
@@ -350,6 +464,22 @@ export async function publishDraft(
   const images = (payload.images || []).map(String).filter(Boolean);
   const contentType = String(payload.content_type || "");
   const isImageMessage = contentType === "image_message";
+  const action = parsePublishAction(payload.action);
+  const title = String(payload.title || "").trim();
+  // 默认不群发：只有调用方显式打开才推送，否则只发布、不触发微信验证。
+  const notify = options.notify ?? parseNotify(payload.notify);
+
+  // 能力字段明确为 false 时给出可操作原因；注意「未认证」不再被推断成不可发表，
+  // 平台后台通常仍提供「发表」入口，只是提交时会要求微信验证。
+  if (action === "publish" && capability && capability.mass_send === false) {
+    return {
+      ok: false,
+      message: `当前公众号${capability.detail}，自动发表被平台拦截；可先「保存草稿」，到后台完成微信验证后手动发表`,
+      result: { stage: "capability", action, capability },
+      kind: "platform",
+    };
+  }
+
   const client = new WeChatClient(session, proxy);
   let draftId = "";
   try {
@@ -359,35 +489,133 @@ export async function publishDraft(
     const cover = await uploadCover(client, coverFile);
     // 每次都新建草稿：按标题复用旧草稿不会更新正文与封面，会把旧内容发出去。
     draftId = await createDraft(client, draftPayload, cover);
+
+    if (action === "draft") {
+      return {
+        ok: true,
+        message: isImageMessage
+          ? "已保存到公众号图片消息（贴图）草稿箱，未发表"
+          : "已保存到公众号草稿箱，未发表",
+        result: {
+          action: "draft",
+          draft_id: draftId,
+          stage: "draft",
+          content_type: isImageMessage ? "image_message" : "long_article",
+        },
+      };
+    }
+
+    const ui = await publishViaEditor({
+      session,
+      client,
+      token: client.token,
+      draftId,
+      title,
+      notify,
+      proxy,
+      visible: options.visible,
+      timeoutMs: options.timeoutMs,
+      onWaitingVerification: options.onWaitingVerification,
+    });
+    const contentTypeTag = isImageMessage ? "image_message" : "long_article";
+    if (ui.stage === "published") {
+      return {
+        ok: true,
+        message: ui.message,
+        result: {
+          action: "publish",
+          stage: "published",
+          draft_id: draftId,
+          article_id: ui.appmsgid || "",
+          content_url: ui.content_url || "",
+          msg_id: ui.msg_id || "",
+          notify,
+          confirm_state: "confirmed",
+          content_type: contentTypeTag,
+        },
+      };
+    }
+    if (ui.stage === "failed") {
+      return {
+        ok: false,
+        message: ui.message,
+        result: {
+          action: "publish",
+          stage: "dialog",
+          draft_id: draftId,
+          submitted: ui.submitted ? "unknown" : "no",
+          dialog_text: ui.dialog_text || "",
+          content_type: contentTypeTag,
+        },
+        kind: "platform",
+      };
+    }
+    if (ui.stage === "cancelled") {
+      return {
+        ok: false,
+        message: ui.submitted
+          ? "发表窗口被关闭，是否已发出未知；请到公众号后台核对，确认前不要重发"
+          : "发表窗口被关闭，本次没有发出；草稿仍在草稿箱，可稍后重试",
+        result: {
+          action: "publish",
+          stage: "cancelled",
+          draft_id: draftId,
+          submitted: ui.submitted ? "unknown" : "no",
+          content_type: contentTypeTag,
+        },
+        // 已点过「发表」才可能发出，按待确认处理；没点过就是明确未发出。
+        kind: ui.submitted ? "network" : "platform",
+      };
+    }
     return {
-      ok: true,
-      message: isImageMessage
-        ? "已保存到公众号图片消息（贴图）草稿箱，请在公众平台确认后手动发表"
-        : "已保存到公众号草稿箱，请在公众平台确认后手动发表",
+      ok: false,
+      message: ui.message,
       result: {
-        action: "draft",
+        action: "publish",
+        stage: "timeout",
         draft_id: draftId,
-        stage: "draft",
-        content_type: isImageMessage ? "image_message" : "long_article",
+        submitted: "unknown",
+        content_type: contentTypeTag,
       },
+      kind: "network",
     };
   } catch (error) {
     if (error instanceof PlatformFailure) {
-      const result: Record<string, unknown> = { stage: error.kind, action: "draft" };
+      const result: Record<string, unknown> = { stage: error.kind, action };
       let message = error.message;
       if (draftId) {
         result.draft_id = draftId;
         result.stage = "draft";
-        message = `草稿已保存（ID ${draftId}），但后续步骤失败：${error.message}`;
+        message =
+          action === "publish"
+            ? `草稿已保存（ID ${draftId}），但发表失败：${error.message}`
+            : `草稿已保存（ID ${draftId}），但后续步骤失败：${error.message}`;
       }
-      return { ok: false, message, result, kind: error.kind };
+      const evidence = captureTextEvidence(
+        { platform: "wechat_mp", error: message },
+        { message, kind: error.kind, draft_id: draftId, action }
+      );
+      return { ok: false, message, result: { ...result, evidence }, kind: error.kind };
     }
     log.error(`公众号发布异常: ${error instanceof Error ? error.stack : String(error)}`);
+    const evidence = captureTextEvidence(
+      { platform: "wechat_mp", error: "公众号发布失败" },
+      {
+        message: error instanceof Error ? error.message : String(error),
+        stack: error instanceof Error ? error.stack || "" : "",
+        draft_id: draftId,
+        action,
+      }
+    );
     return {
       ok: false,
-      message: "公众号发布失败，请稍后重试（详见日志）",
-      result: { stage: "unknown", action: "draft" },
-      kind: "platform",
+      message:
+        action === "publish" && draftId
+          ? `草稿已保存（ID ${draftId}），但发表过程异常，结果未知；请到后台核对`
+          : "公众号发布失败，请稍后重试（详见日志）",
+      result: { stage: "unknown", action, evidence, submitted: action === "publish" ? "unknown" : "no" },
+      // 已建草稿但异常，发表结果未知 → 待确认，不自动重试。
+      kind: action === "publish" && draftId ? "network" : "platform",
     };
   } finally {
     client.close();
@@ -395,7 +623,7 @@ export async function publishDraft(
 }
 
 /** 登录态巡检：访问后台首页，能解析出身份即视为有效。 */
-/** 删除公众号草稿（自动流程只写草稿，所以删除目标是草稿箱里的这一篇）。 */
+/** 删除公众号草稿（删除目标是草稿箱里的这一篇，不影响已发表内容）。 */
 export async function deleteDraft(
   session: Record<string, unknown>,
   draftId: string,
@@ -457,7 +685,7 @@ export async function checkSession(
       lang: "zh_CN",
       token: client.token,
     });
-    if (response.url.includes("login") || response.text.slice(0, 500).includes("请登录")) {
+    if (response.url.includes("login") || isLoginExpiredPage(response.text)) {
       return { ok: false, message: "公众号登录态已失效，请重新扫码登录" };
     }
     const info = parseAccount(response.text, response.url);

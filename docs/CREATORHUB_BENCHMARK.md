@@ -1,5 +1,6 @@
 # CreatorHub 对标：账号管理与作品发布后管理
 
+> 本文是 2026-11 的对标分析存档，文中代码路径指向已退役的 Python 版实现，仅作历史参考。
 > 本文只做能力拆解与规划，不改任何代码。
 > 对标对象：`3441293738/creatorhub`（截至 2026-11-07：2937 stars / 557 forks / 20 open issues，Python + FastAPI + SQLite + Playwright/Patchright）。
 > 我方定位：EchoQ-Ops，自动化运营，**图文为主、视频为辅**，平台聚焦小红书 / 微信公众号 / 抖音。
@@ -15,7 +16,7 @@
 | 平台 | 抖音 / 小红书 / 快手 / 视频号 / TikTok | 小红书 / 公众号 / 抖音 |
 | 内容形态 | 视频、图集都有，偏搬运 | 图文为主，视频为辅，原创 |
 | 用户 | 做矩阵、做搬运的运营者 | 做原创内容批量生产的运营者 |
-| 交付 | Windows 安装包 + 文档站 + 社区 | 本地 `run.cmd ops`，偏开发者 |
+| 交付 | Windows 安装包 + 文档站 + 社区 | （当时）本地 `run.cmd ops`，偏开发者 |
 
 因此本文只回答一个问题：**在“账号管得住、发出去之后看得见”这两件事上，它做对了什么，我们该补什么。**
 
@@ -41,7 +42,7 @@
 - 登录失效时从账号列表重新登录，不删除整个数据目录。
 
 **对我们的启示**：
-- 我们的登录态以加密 Cookie / `storage_state` 注入为主（[browser.py](file:///d:/Projects/EchoQ-Ops/ops/platforms/browser.py)），没有独立持久 Profile，多开和调试时更容易互相踩状态。
+- 我们的登录态以加密 Cookie / `storage_state` 注入为主（`ops/platforms/browser.py`），没有独立持久 Profile，多开和调试时更容易互相踩状态。
 - 小红书的“读取态 / 发布态”我们底层已有（PC 与 Creator 两套 API），但产品上没有显式区分，用户容易误判。
 
 ### 2.3 账号环境：代理池 + 出口基线
@@ -68,7 +69,7 @@ CreatorHub 的默认风控（`risk_control.mode: conservative`）有几条设计
 
 风控中心展示：触发原因、冷却截止、恢复进度、任务级受阻原因、出口、事件时间线；规则修改、人工解除、人工探测都留审计记录。
 
-**对我们的启示**：我们目前是账号级 `daily_limit` + `min_interval_sec` + 抖动 + 轮换（[accounts.py](file:///d:/Projects/EchoQ-Ops/ops/accounts.py)），够用但不够“可解释”。用户看到“没发出去”时，不知道是限额、间隔、账号失效还是平台拒绝。
+**对我们的启示**：我们目前是账号级 `daily_limit` + `min_interval_sec` + 抖动 + 轮换（`ops/accounts.py`），够用但不够“可解释”。用户看到“没发出去”时，不知道是限额、间隔、账号失效还是平台拒绝。
 
 ### 2.5 账号健康与通知
 
@@ -83,7 +84,7 @@ CreatorHub 的默认风控（`risk_control.mode: conservative`）有几条设计
 - 本地 SQLite；备份包含 Profile、Cookie、数据库、私信和通知密钥，文档明确提示敏感性与换机后可能需重新登录。
 - 不把 `config.yaml`、数据库、Profile 打包进公开站点。
 
-**对我们的启示**：我们文档写了数据目录和密钥分离（[ARCHITECTURE.md](file:///d:/Projects/EchoQ-Ops/docs/ARCHITECTURE.md)），但没有应用内的备份/恢复入口。
+**对我们的启示**：我们文档写了数据目录和密钥分离（`docs/ARCHITECTURE.md`），但没有应用内的备份/恢复入口。
 
 ---
 
@@ -106,7 +107,7 @@ CreatorHub 的默认风控（`risk_control.mode: conservative`）有几条设计
 - 小红书私信自动回复：关键词、排除词、模板、冷却时间、消息最大年龄；默认生成待审核草稿；首次启用只建立游标，不处理历史积压。
 
 **对我们的启示**：
-- 作品同步我们已经做了（[published.py](file:///d:/Projects/EchoQ-Ops/ops/published.py)），但只有作品，没有评论、粉丝、关注。
+- 作品同步我们已经做了（`ops/published.py`），但只有作品，没有评论、粉丝、关注。
 - 私信、自动回复、自动评论**不建议学**：与“原创内容生产”定位无关，且平台规则风险高。
 
 ### 3.3 作品健康与数据
@@ -114,7 +115,7 @@ CreatorHub 的默认风控（`risk_control.mode: conservative`）有几条设计
 - 零播放、违规、下架可提醒；数据与评论在本账号管理内查看。
 - 数据读取失败不清空已有快照（失败保留上次结果）。
 
-**对我们的启示**：我们 `published_notes` 的指标字段允许 NULL，区分“0 阅读”和“平台没给”（[db.py](file:///d:/Projects/EchoQ-Ops/ops/db.py#L131-L153)），这点已经是对的；缺的是**趋势**和**异常判断**。
+**对我们的启示**：我们 `published_notes` 的指标字段允许 NULL，区分“0 阅读”和“平台没给”（`ops/db.py#L131-L153`），这点已经是对的；缺的是**趋势**和**异常判断**。
 
 ### 3.4 内容复用（明确不学）
 
@@ -129,13 +130,13 @@ CreatorHub 的默认风控（`risk_control.mode: conservative`）有几条设计
 
 | 能力 | 现状 | 位置 |
 | --- | --- | --- |
-| 多平台账号 | `platform` 字段 + 适配器注册表 | [accounts.py](file:///d:/Projects/EchoQ-Ops/ops/accounts.py)、[PLATFORMS.md](file:///d:/Projects/EchoQ-Ops/docs/PLATFORMS.md) |
-| 登录 | Cookie / 扫码，公众号与抖音无头扫码 | [accounts.py](file:///d:/Projects/EchoQ-Ops/ops/accounts.py) |
+| 多平台账号 | `platform` 字段 + 适配器注册表 | `ops/accounts.py`、`docs/PLATFORMS.md` |
+| 登录 | Cookie / 扫码，公众号与抖音无头扫码 | `ops/accounts.py` |
 | 登录态加密 | Fernet，密钥独立存放 | `ops/security.py` |
-| 健康巡检 | `check_health` + `due_for_health_check` | [accounts.py](file:///d:/Projects/EchoQ-Ops/ops/accounts.py) |
+| 健康巡检 | `check_health` + `due_for_health_check` | `ops/accounts.py` |
 | 限速轮换 | 日限额 + 最小间隔 + 抖动 + 按负载选号 | `AccountManager.pick_account` |
 | 发布/同步分道 | 两条独立锁通道 | `_lock_for(account_id, lane)` |
-| 代理 | 账号级 `proxy` 字段 | [db.py](file:///d:/Projects/EchoQ-Ops/ops/db.py#L24-L44) |
+| 代理 | 账号级 `proxy` 字段 | `ops/db.py#L24-L44` |
 
 ### 4.2 发布后已有
 
@@ -143,7 +144,7 @@ CreatorHub 的默认风控（`risk_control.mode: conservative`）有几条设计
 | --- | --- | --- |
 | 发布队列 | 幂等（草稿+账号唯一）、条件领取、重试、取消 | `ops/publisher.py` |
 | 发布记录 | 成功/失败、远端 ID、原始结果 | `records` 表 |
-| 已发布内容 | 6 小时自动同步 + 手动同步，账号/平台/时间筛选、分页 | [published.py](file:///d:/Projects/EchoQ-Ops/ops/published.py) |
+| 已发布内容 | 6 小时自动同步 + 手动同步，账号/平台/时间筛选、分页 | `ops/published.py` |
 | 指标 | 浏览/赞/藏/评，平台未返回为 NULL | `published_notes` |
 | 待同步占位 | 真实发布但平台未同步到的记录先占位 | `_query_local_records` |
 | 错误分类 | auth / content / rate / network / platform | `ops/platforms/errors.py` |
@@ -362,7 +363,7 @@ CreatorHub 的默认风控（`risk_control.mode: conservative`）有几条设计
 - 平台没返回的指标不被写成 0。
 - 评论重复同步不重复入库；公众号评论标注“仅精选留言”。
 - 新增能力不改变现有平台适配器接口，不引入外部 CDN。
-- 自检项同步更新，`python -m ops selfcheck` 全绿。
+- 自检项同步更新，（当时）`python -m ops selfcheck` 全绿。
 
 ---
 
@@ -371,4 +372,4 @@ CreatorHub 的默认风控（`risk_control.mode: conservative`）有几条设计
 - CreatorHub 仓库主页与 README：<https://github.com/3441293738/creatorhub>
 - 使用指南：<https://3441293738.github.io/creatorhub/guide/>
 - 小红书指南：<https://3441293738.github.io/creatorhub/guide/xhs/>
-- 我方现状：[README.md](file:///d:/Projects/EchoQ-Ops/README.md)、[ARCHITECTURE.md](file:///d:/Projects/EchoQ-Ops/docs/ARCHITECTURE.md)、[PLATFORMS.md](file:///d:/Projects/EchoQ-Ops/docs/PLATFORMS.md)、[DATA_MODEL.md](file:///d:/Projects/EchoQ-Ops/docs/DATA_MODEL.md)
+- 我方现状：`README.md`、`docs/ARCHITECTURE.md`、`docs/PLATFORMS.md`、`docs/DATA_MODEL.md`

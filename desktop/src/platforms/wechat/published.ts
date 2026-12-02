@@ -7,6 +7,12 @@
 import { getDb, execute } from "../../core/db";
 import { now } from "../../core/config";
 import { log } from "../../core/log";
+import {
+  computeHealthState,
+  hasAnyMetric,
+  localDay,
+  type NoteMetrics,
+} from "../../services/metricsRules";
 import { PlatformFailure, WeChatClient } from "./client";
 import { parseAccount, publishedItems, type PublishedArticle } from "./parser";
 import { ensureTokenAsync } from "./publish";
@@ -136,14 +142,14 @@ export function savePublished(
       if (!item.remote_note_id) continue;
       execute(
         "INSERT INTO published_notes(platform, account_id, remote_note_id, title, desc, cover, " +
-          "note_type, visibility, views, likes, comments, collects, published_at, url, raw, " +
+          "note_type, visibility, views, likes, comments, collects, shares, published_at, url, raw, " +
           "synced_at, metrics_synced_at, created_at, updated_at) " +
-          "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) " +
+          "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) " +
           "ON CONFLICT(account_id, remote_note_id) DO UPDATE SET " +
           "title=excluded.title, desc=excluded.desc, cover=excluded.cover, " +
           "note_type=excluded.note_type, visibility=excluded.visibility, views=excluded.views, " +
           "likes=excluded.likes, comments=excluded.comments, collects=excluded.collects, " +
-          "published_at=excluded.published_at, url=excluded.url, raw=excluded.raw, " +
+          "shares=excluded.shares, published_at=excluded.published_at, url=excluded.url, raw=excluded.raw, " +
           "synced_at=excluded.synced_at, metrics_synced_at=excluded.metrics_synced_at, " +
           "updated_at=excluded.updated_at",
         platform,
@@ -158,6 +164,7 @@ export function savePublished(
         item.likes,
         item.comments,
         item.collects,
+        item.shares ?? null,
         item.published_at,
         item.url.slice(0, 500),
         JSON.stringify(item.raw).slice(0, 8000),
@@ -165,6 +172,46 @@ export function savePublished(
         stamp,
         stamp,
         stamp
+      );
+      // 指标按“抓取当天”归档；同日多次同步采用覆盖（后一次为准）。
+      const metrics: NoteMetrics = {
+        views: item.views ?? null,
+        likes: item.likes ?? null,
+        comments: item.comments ?? null,
+        collects: item.collects ?? null,
+        shares: item.shares ?? null,
+      };
+      const noteRow = getDb()
+        .prepare(
+          "SELECT id FROM published_notes WHERE account_id=? AND remote_note_id=?"
+        )
+        .get(accountId, item.remote_note_id) as { id?: number } | undefined;
+      if (noteRow?.id && hasAnyMetric(metrics)) {
+        execute(
+          "INSERT INTO published_metrics_daily(note_id, day, views, likes, comments, collects, shares, captured_at) " +
+            "VALUES(?,?,?,?,?,?,?,?) " +
+            "ON CONFLICT(note_id, day) DO UPDATE SET " +
+            "views=excluded.views, likes=excluded.likes, comments=excluded.comments, " +
+            "collects=excluded.collects, shares=excluded.shares, captured_at=excluded.captured_at",
+          noteRow.id,
+          localDay(stamp),
+          metrics.views,
+          metrics.likes,
+          metrics.comments,
+          metrics.collects,
+          item.shares ?? null,
+          stamp
+        );
+      }
+      const health = computeHealthState(metrics);
+      execute(
+        "UPDATE published_notes SET health_state=?, health_note=?, health_checked_at=? " +
+          "WHERE account_id=? AND remote_note_id=?",
+        health.state,
+        health.note,
+        stamp,
+        accountId,
+        item.remote_note_id
       );
       count += 1;
     }

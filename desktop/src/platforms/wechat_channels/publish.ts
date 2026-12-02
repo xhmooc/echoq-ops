@@ -14,6 +14,7 @@ import path from "node:path";
 import { ASSETS_DIR, DATA_DIR, DESIGN_DIR, UPLOAD_DIR } from "../../core/config";
 import { log } from "../../core/log";
 import { validateDraft } from "../../core/platform";
+import { captureWindowEvidence } from "../../services/evidence";
 
 const CREATE_URL = "https://channels.weixin.qq.com/platform/post/create";
 const LIST_URL = "https://channels.weixin.qq.com/platform/post/list";
@@ -511,6 +512,18 @@ export async function publishChannels(  session: Record<string, unknown>,
   const handle = await openChannelsWindow(session, proxy, "pub");
   const { win } = handle;
   const capture = attachPostIdCapture(win);
+  // 失败时先抓当前发布页现场，再统一返回；窗口在 finally 关闭。
+  const fail = async (
+    message: string,
+    result: Record<string, unknown>,
+    kind: string
+  ): Promise<ChannelsOutcome> => {
+    const evidence = await captureWindowEvidence(win, {
+      platform: "wechat_channels",
+      error: message,
+    });
+    return { ok: false, message, result: { ...result, evidence }, kind };
+  };
   try {
     await win.loadURL(CREATE_URL).catch((error) => {
       log.warn(`视频号发布页导航中断（可忽略）: ${String(error)}`);
@@ -518,21 +531,15 @@ export async function publishChannels(  session: Record<string, unknown>,
     await sleep(2000);
 
     if (!(await ensureChannelsLoggedIn(win))) {
-      return {
-        ok: false,
-        message: "视频号登录态已失效，请重新扫码登录",
-        result: { stage: "auth" },
-        kind: "auth",
-      };
+      return await fail("视频号登录态已失效，请重新扫码登录", { stage: "auth" }, "auth");
     }
 
     if (!(await setVideoFile(win, videoPath))) {
-      return {
-        ok: false,
-        message: "视频号发布页找不到上传入口，接口可能已改版",
-        result: { stage: "upload" },
-        kind: "platform",
-      };
+      return await fail(
+        "视频号发布页找不到上传入口，接口可能已改版",
+        { stage: "upload" },
+        "platform"
+      );
     }
 
     // 上传完成后描述编辑框会出现；等待它出现再填文案。
@@ -542,35 +549,32 @@ export async function publishChannels(  session: Record<string, unknown>,
       UPLOAD_TIMEOUT_MS
     );
     if (!ready) {
-      return {
-        ok: false,
-        message: "视频上传未在预期时间内完成，请到视频号助手核对后重试",
-        result: { stage: "upload" },
-        kind: "platform",
-      };
+      return await fail(
+        "视频上传未在预期时间内完成，请到视频号助手核对后重试",
+        { stage: "upload" },
+        "platform"
+      );
     }
     await sleep(2000);
 
     await execPage(win, FILL_TITLE_SCRIPT(title.slice(0, 20))).catch(() => false);
     const filled = await execPage(win, FILL_DESC_SCRIPT(desc)).catch(() => false);
     if (!filled) {
-      return {
-        ok: false,
-        message: "视频号发布页找不到描述输入框，接口可能已改版",
-        result: { stage: "fill" },
-        kind: "platform",
-      };
+      return await fail(
+        "视频号发布页找不到描述输入框，接口可能已改版",
+        { stage: "fill" },
+        "platform"
+      );
     }
     await sleep(800);
 
     const clicked = await execPage(win, PUBLISH_BUTTON_SCRIPT).catch(() => false);
     if (!clicked) {
-      return {
-        ok: false,
-        message: "视频号发布页找不到「发表」按钮，接口可能已改版",
-        result: { stage: "submit" },
-        kind: "platform",
-      };
+      return await fail(
+        "视频号发布页找不到「发表」按钮，接口可能已改版",
+        { stage: "submit" },
+        "platform"
+      );
     }
 
     const verified = await waitFor(
@@ -582,12 +586,11 @@ export async function publishChannels(  session: Record<string, unknown>,
       VERIFY_TIMEOUT_MS
     );
     if (!verified) {
-      return {
-        ok: false,
-        message: "已点击发表但未确认到成功回执，请到视频号助手核对是否已发布",
-        result: { stage: "verify" },
-        kind: "platform",
-      };
+      return await fail(
+        "已点击发表但未确认到成功回执，请到视频号助手核对是否已发布",
+        { stage: "verify" },
+        "platform"
+      );
     }
     for (let attempt = 0; attempt < 10 && !capture.ids.length; attempt += 1) {
       await sleep(400);
@@ -608,12 +611,11 @@ export async function publishChannels(  session: Record<string, unknown>,
     };
   } catch (error) {
     log.error(`视频号发布失败: ${error instanceof Error ? error.stack : String(error)}`);
-    return {
-      ok: false,
-      message: `视频号发布异常：${error instanceof Error ? error.message : String(error)}`,
-      result: { stage: "exception" },
-      kind: "platform",
-    };
+    return await fail(
+      `视频号发布异常：${error instanceof Error ? error.message : String(error)}`,
+      { stage: "exception" },
+      "platform"
+    );
   } finally {
     capture.stop();
     await closeChannelsWindow(handle);

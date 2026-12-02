@@ -57,6 +57,7 @@ async function main(): Promise<void> {
   fs.writeFileSync(path.join(OUT, "v2-poster-hero-content.png"), r2.png);
   results.push({ name: "poster/hero content", bytes: r2.png.length, blocks: r2.blocks.length, errors: c2.errors, warnings: c2.warnings.length });
   if (r2.png.length < 20000) throw new Error("内容页 PNG 过小");
+  if (c2.errors.length) throw new Error(`内容页体检 errors：${c2.errors.join("；")}`);
 
   // 3) 公众号宽幅封面：步骤清单 / 长图分页 / 冷调
   const wide = renderV2Document(page({ kind: "cover", index: 1 }), "steps", "strip", "cool", 1080, 460);
@@ -65,7 +66,7 @@ async function main(): Promise<void> {
   results.push({ name: "steps/strip wide", bytes: r3.length });
   if (r3.length < 10000) throw new Error("宽幅 PNG 过小");
 
-  // 4) 动效逐帧管线：memo/sparse motion 页，__seek(0/3/5.96) 三帧必须互不相同
+  // 4) 动效逐帧管线：memo/sparse motion 页，__seek(0/2/末帧) 必须互不相同
   const brand = { brand: "EchoQ", column: "实用信息流", issue: "第 1 期" };
   const motionHtml = renderCardDocument(page({ kind: "cover", index: 1 }), {
     style: "memo",
@@ -77,9 +78,12 @@ async function main(): Promise<void> {
     motion: true,
   });
   const frames = await captureFrames(motionHtml, { width: 1080, height: 1440, fps: 1, duration: 6 });
+  const last = frames[frames.length - 1];
   fs.writeFileSync(path.join(OUT, "motion-frame-0.png"), frames[0]);
   fs.writeFileSync(path.join(OUT, "motion-frame-2.png"), frames[2]);
-  if (frames[0].equals(frames[2])) throw new Error("动效帧完全相同，__seek 未生效");
+  if (frames[0].equals(frames[2]) || frames[0].equals(last) || frames[2].equals(last)) {
+    throw new Error("动效帧完全相同，__seek 未生效");
+  }
   results.push({ name: "motion frames", frames: frames.length, bytes: frames.map((f) => f.length) });
 
   console.log(`SMOKE ${JSON.stringify(results)}`);

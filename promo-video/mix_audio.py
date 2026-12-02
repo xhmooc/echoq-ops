@@ -6,7 +6,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-SFX_DIR = Path(r"C:\Users\徐豪\.trae-cn\skills\huashu-design\assets\sfx")
+SFX_DIR = Path.home() / ".trae-cn" / "skills" / "huashu-design" / "assets" / "sfx"
 
 def find_sfx(name: str) -> Path:
     hits = list(SFX_DIR.rglob(name))

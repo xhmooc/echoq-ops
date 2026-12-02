@@ -229,6 +229,15 @@ export class WeChatClient {
     });
   }
 
+  /** 发表接口（freepublish 系列）用的是 JSON body。 */
+  postJson(path: string, params: Record<string, string>, data: unknown): Promise<WxResponse> {
+    return this.request("POST", path, {
+      params,
+      body: Buffer.from(JSON.stringify(data ?? {}), "utf8"),
+      contentType: "application/json; charset=UTF-8",
+    });
+  }
+
   postFile(
     path: string,
     params: Record<string, string>,
@@ -257,9 +266,20 @@ export class WeChatClient {
   }
 }
 
+/** 登录失效页：「请重新…登录」在原文里常被 <a> 标签隔开，先去标签再匹配。 */
+export function isLoginExpiredPage(text: string): boolean {
+  const head = text.slice(0, 50000);
+  if (!head.includes("登录")) return false;
+  const stripped = head.replace(/<[^>]+>/g, "");
+  return (
+    (/请[^]{0,10}登录/.test(stripped) || stripped.includes("登录超时")) &&
+    !/cgiData|wx\.data|nick_name/.test(head)
+  );
+}
+
 /** 统一处理「登录失效 / 限流 / 内容被拒」，与 Python 版分类保持一致。 */
 export function responseJson(response: WxResponse, stage: string): Record<string, unknown> {
-  if (response.url.includes("login") || response.text.slice(0, 800).includes("请登录")) {
+  if (response.url.includes("login") || isLoginExpiredPage(response.text)) {
     throw new PlatformFailure("auth", "公众号登录态已失效，请重新扫码登录");
   }
   let payload: unknown = null;
@@ -296,7 +316,7 @@ export function responseJson(response: WxResponse, stage: string): Record<string
     throw new PlatformFailure(
       "platform",
       `公众号接口返回错误：${errmsg || ret}`,
-      `${ret} ${errmsg}`
+      `${stage} ${ret} ${errmsg}`
     );
   }
   return record;

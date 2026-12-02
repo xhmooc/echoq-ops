@@ -1,5 +1,7 @@
 <div align="center">
 
+> **说明**：本文是上游 [cv-cat/Spider_XHS](https://github.com/cv-cat/Spider_XHS) 的说明文档存档，用于对照 vendor/xhs_utils 里的签名实现。文中 `run.cmd ops` 等命令行操作针对已移除的旧版 Python 运营台，仅作历史参考；现行运行方式见 [RUNBOOK.md](RUNBOOK.md)。
+
 <p align="center">
   <a href="https://github.com/cv-cat/Spider_XHS" target="_blank">
     <picture>
@@ -279,7 +281,7 @@ ops/
 - [接口文档](docs/API.md)
 - [数据模型](docs/DATA_MODEL.md)
 - [多平台接入说明](docs/PLATFORMS.md)
-- [代码与安全 Review](docs/REVIEW.md)
+- [代码与安全 Review（Python 版，已归档）](archive/REVIEW-python.md)
 - [CHANGELOG](docs/CHANGELOG.md)
 
 ### 已知边界

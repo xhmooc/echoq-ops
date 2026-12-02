@@ -7,20 +7,106 @@
  */
 import crypto from "node:crypto";
 import fs from "node:fs";
+import path from "node:path";
 import { KEY_PATH } from "./config";
 
 let cachedKey: Buffer | null = null;
 
+function decodeKeyText(text: string): Buffer | null {
+  const normalized = text.replace(/\s+/g, "").replace(/=+$/, "");
+  if (!normalized) return null;
+  try {
+    const key = Buffer.from(normalized, "base64url");
+    return key.length === 32 ? key : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeKeyFile(key: Buffer): void {
+  fs.mkdirSync(path.dirname(KEY_PATH), { recursive: true });
+  const tmp = `${KEY_PATH}.tmp-${process.pid}`;
+  fs.writeFileSync(tmp, key.toString("base64url"), { mode: 0o600 });
+  // Windows 上 mode 基本无效，这里仍显式收紧，Unix 下才是真正的 0600。
+  try {
+    fs.chmodSync(tmp, 0o600);
+  } catch {
+    /* 权限收紧失败不阻断启动 */
+  }
+  fs.renameSync(tmp, KEY_PATH);
+  try {
+    fs.chmodSync(KEY_PATH, 0o600);
+  } catch {
+    /* 同上 */
+  }
+}
+
+/**
+ * 首次启动生成 32 字节 Fernet Key；文件损坏（无法解出 32 字节）时
+ * 先把旧文件备份为 secret.key.corrupt-<时间戳>，再重建密钥。
+ * 已登录账号因旧密钥丢失需要重新登录，这一点会写入日志与健康检查提示。
+ */
+export function ensureKey(): { key: Buffer; created: boolean; repaired: boolean } {
+  if (cachedKey) return { key: cachedKey, created: false, repaired: false };
+
+  let repaired = false;
+  if (fs.existsSync(KEY_PATH)) {
+    const existing = decodeKeyText(fs.readFileSync(KEY_PATH, "utf8"));
+    if (existing) {
+      cachedKey = existing;
+      return { key: existing, created: false, repaired: false };
+    }
+    const backup = `${KEY_PATH}.corrupt-${Date.now()}`;
+    try {
+      fs.renameSync(KEY_PATH, backup);
+      repaired = true;
+      console.warn(
+        `[fernet] 检测到 Cookie 加密密钥损坏，已备份到 ${backup} 并重新生成；已登录账号需要重新登录`
+      );
+    } catch (error) {
+      throw new Error(
+        `Cookie 加密密钥损坏且无法备份（${KEY_PATH}）：${error instanceof Error ? error.message : String(error)}。请手动删除该文件后重启应用。`
+      );
+    }
+  }
+
+  const key = crypto.randomBytes(32);
+  try {
+    writeKeyFile(key);
+  } catch (error) {
+    throw new Error(
+      `无法创建 Cookie 加密密钥（${KEY_PATH}）：${error instanceof Error ? error.message : String(error)}。请检查该目录的写权限后重启应用。`
+    );
+  }
+  cachedKey = key;
+  return { key, created: true, repaired };
+}
+
+/** 只读状态，供健康检查使用，不会创建或修复文件。 */
+export function keyStatus(): {
+  path: string;
+  exists: boolean;
+  valid: boolean;
+  warning: string;
+} {
+  const exists = fs.existsSync(KEY_PATH);
+  const valid = exists ? decodeKeyText(fs.readFileSync(KEY_PATH, "utf8")) !== null : false;
+  return {
+    path: KEY_PATH,
+    exists,
+    valid,
+    warning: !exists
+      ? "密钥尚未生成；首次保存账号或启动时会自动创建"
+      : valid
+        ? ""
+        : "密钥已损坏；下次加密时会自动备份旧文件并重建，已登录账号需要重新登录",
+  };
+}
+
 export function loadKey(): Buffer {
   if (cachedKey) return cachedKey;
-  if (!fs.existsSync(KEY_PATH)) {
-    throw new Error(`未找到 Cookie 加密密钥：${KEY_PATH}，请先用原版登录一次账号`);
-  }
-  const text = fs.readFileSync(KEY_PATH, "utf8").replace(/\s+/g, "");
-  const key = Buffer.from(text.replace(/=+$/, ""), "base64url");
-  if (key.length !== 32) throw new Error("Cookie 加密密钥格式不正确（应为 32 字节 Fernet Key）");
-  cachedKey = key;
-  return key;
+  // 任何读取路径都确保密钥存在，避免“扫码能出、保存才失败”。
+  return ensureKey().key;
 }
 
 function sign(key: Buffer, data: Buffer): Buffer {

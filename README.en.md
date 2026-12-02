@@ -9,7 +9,7 @@
 <p align="center">Research, write, illustrate, preview, publish, and review — in one pipeline.</p>
 
 <p align="center">
-  <b>0.2.7</b> · Windows 10 / 11 (x64) · <a href="https://ops.echoq.cn/demo/">Interactive prototype</a> · <a href="https://github.com/xhmooc/echoq-ops/releases/tag/v0.2.7">Download 0.2.7</a>
+  <b>0.3.3</b> · Windows 10 / 11 (x64) · <a href="https://ops.echoq.cn/demo/">Interactive prototype</a> · <a href="https://github.com/xhmooc/echoq-ops/releases/tag/v0.3.3">Download 0.3.3</a>
 </p>
 
 <p align="center"><img src="docs/media/hero.gif" width="720" alt="EchoQ Ops overview" /></p>
@@ -18,15 +18,12 @@
 
 ## What's new
 
-**0.2.7**
+**0.3.3**
 
-- **Three-platform images in one pass**: one draft renders Xiaohongshu 3:4, Douyin 9:16, and WeChat banner 2.35:1 + square 1:1 without cropping; target a single platform when you only need that set
-- **Per-platform preview**: switching the preview platform shows only that platform's images in the phone preview and media grid, while publishing still ships all three sets
-- **True multi-select publishing**: all three platforms selected by default, toggle as needed, and the account list follows the selection
-- **Motion on demand**: the standalone "Generate 6s motion" button is back; the GIF lands first in the media list instead of being produced with every render
-- **Safe-area checks**: Douyin's top 220 / bottom 520 text exclusion zones are validated, with layouts positioned proportionally
-- **Title and hashtag limits**: titles compress by platform (10 / 12 / 14 characters), hashtags converge to 8 / 3 / 3
-- **Preview cropping fixed**: the phone frame derives its height from the viewport and no longer overflows the preview column
+- **Real WeChat MP publishing**: publishes through the backend editor's "Publish" → confirm dialog, with group notification off by default; the verification window appears automatically when the platform asks for a QR scan
+- **Delete published WeChat articles**: remove a published article from the published list, with QR verification before deletion
+- **Hard title limits**: titles over the platform cap are rejected with a clear reason (Xiaohongshu 20 / Douyin 55 / WeChat MP 64)
+- **Douyin work management**: published works are collected from the work manager, with share counts and platform filtering in the published list
 
 ## Features
 
@@ -100,14 +97,14 @@ Sign in by QR code or import cookies; credentials are encrypted locally. Account
 
 ## Quick start
 
-1. **Download**: get the installer or portable build from [Releases](https://github.com/xhmooc/echoq-ops/releases/tag/v0.2.7). Windows 10 / 11 (x64)
+1. **Download**: get the installer or portable build from [Releases](https://github.com/xhmooc/echoq-ops/releases/tag/v0.3.3). Windows 10 / 11 (x64)
 2. **Sign in**: launch the app and sign in with your EchoQ account; drafts, images, and publish records stay on your machine
 3. **Start**: pick a platform and topic, then go topic → write → illustrate → preview → publish → review
 
 Direct links:
 
-- Installer: https://dl.job.echoq.cn/echoq-ops-0.2.7-setup.exe
-- Portable: https://dl.job.echoq.cn/echoq-ops-0.2.7-portable.exe
+- Installer: https://github.com/xhmooc/echoq-ops/releases/download/v0.3.3/EchoQ-Ops-Next-Setup-0.3.3.exe
+- Portable: https://github.com/xhmooc/echoq-ops/releases/download/v0.3.3/EchoQ-Ops-Next-Portable-0.3.3.exe
 
 Want a look first? Open the [interactive prototype](https://ops.echoq.cn/demo/) — no install needed.
 
@@ -156,13 +153,13 @@ Output goes to `release\desktop\`.
 
 ```text
 EchoQ-Ops/
-├─ desktop/             current desktop app (Electron + Node, port 8711)
-├─ ops/                 legacy aiohttp backend and web frontend
-├─ vendor/              upstream Spider_XHS code: apis / xhs_utils / spider / upstream
+├─ desktop/             desktop app (Electron + Node, port 8711)
+│  ├─ src/              main process, local HTTP server, services, renderers, platform adapters
+│  └─ web/              desktop UI (frontend assets)
+├─ vendor/              upstream Spider_XHS code: xhs_utils
 ├─ docs/                architecture, API, data model, runbook, changelog, and roadmap
-├─ electron/            legacy desktop shell
 ├─ website/             marketing site source
-└─ run.cmd              legacy entry point
+└─ release/             build artifacts (not committed)
 ```
 
 More docs: [Architecture](docs/ARCHITECTURE.md) · [Runbook](docs/RUNBOOK.md) · [API](docs/API.md) · [Data model](docs/DATA_MODEL.md) · [Changelog](docs/CHANGELOG.md) · [Roadmap](docs/ROADMAP.md)

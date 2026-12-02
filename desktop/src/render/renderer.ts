@@ -109,6 +109,103 @@ const WAIT_ASSETS_SCRIPT = `
   } catch (error) {
     /* 图片缺失交给页面兜底样式 */
   }
+  // 字体真正就绪后，按真实排版宽度收缩标题字号——这是最终裁决，不是估算。
+  try {
+    if (typeof window.__fitTitles === "function") await window.__fitTitles();
+  } catch (error) {
+    /* autofit 失败时保留原始字号，交给版式探针报错 */
+  }
+  return true;
+})()
+`;
+
+/**
+ * 标题自适应：在带 `data-fit-title` 的容器内，用真实盒模型测量每一行 `.m-title`，
+ * 从当前字号逐级缩小，直到每行 `scrollWidth <= 可用宽度` 且总高不超过 `data-max-h`。
+ * 只会缩小、不会放大，保证同种子下结果可复现。
+ */
+const FIT_TITLES_SCRIPT = `
+(() => {
+  window.__fitTitles = async function () {
+    const docW = document.documentElement.clientWidth || window.innerWidth;
+    const docH = document.documentElement.clientHeight || window.innerHeight;
+    // 画布安全边距：竖版 1080×1440 取 44px；宽幅/方图按短边 5% 收缩，避免误伤合法构图。
+    const edge = Math.max(8, Math.min(44, Math.round(Math.min(docW, docH) * 0.05)));
+    const outOfCanvas = (el) => {
+      const r = el.getBoundingClientRect();
+      // 手绘抖动会带来几像素位移，留 8px 容差；超出画布本体即视为被裁。
+      return r.left < edge - 8 || r.right > docW - edge + 8 || r.top < -8 || r.bottom > docH + 8;
+    };
+    const report = [];
+    const hosts = Array.from(document.querySelectorAll("[data-fit-title]"));
+    for (const host of hosts) {
+      const lines = host.matches(".m-title")
+        ? [host]
+        : Array.from(host.querySelectorAll(".m-title"));
+      if (!lines.length) {
+        // 标题容器里没有 .m-title（例如模板结构变了）：直接按容器本身兜底测一遍。
+        if (outOfCanvas(host)) {
+          report.push({ size: 0, overflow: true, outOfCanvas: true, lines: 0, text: String(host.innerText || "").replace(/\\s+/g, " ").trim().slice(0, 24) });
+        }
+        continue;
+      }
+      const maxH = parseFloat(host.getAttribute("data-max-h") || "") || Infinity;
+      const minSize = parseFloat(host.getAttribute("data-min-size") || "") || 26;
+      let size = parseFloat(getComputedStyle(lines[0]).fontSize) || 0;
+      if (!size) continue;
+      const avail = () => {
+        const cs = getComputedStyle(host);
+        const padL = parseFloat(cs.paddingLeft) || 0;
+        const padR = parseFloat(cs.paddingRight) || 0;
+        const width = host.clientWidth - padL - padR;
+        return width > 0 ? width : host.getBoundingClientRect().width - padL - padR;
+      };
+      const fits = () => {
+        const limit = avail();
+        if (limit > 0) {
+          for (const line of lines) {
+            if (line.scrollWidth > limit + 1) return false;
+          }
+        }
+        if (host.getBoundingClientRect().height > maxH + 1) return false;
+        for (const line of lines) {
+          if (outOfCanvas(line)) return false;
+        }
+        return true;
+      };
+      const apply = (value) => {
+        for (const line of lines) line.style.fontSize = value + "px";
+      };
+      let current = size;
+      apply(current);
+      while (current > minSize && !fits()) {
+        current = Math.max(minSize, current - 2);
+        apply(current);
+      }
+      host.setAttribute("data-fitted-size", String(current));
+      report.push({
+        size: current,
+        overflow: !fits(),
+        outOfCanvas: lines.some(outOfCanvas),
+        lines: lines.length,
+        text: String(host.innerText || "").replace(/\\s+/g, " ").trim().slice(0, 24)
+      });
+    }
+    // 兜底：没有 data-fit-title 的 .m-title 也要接受画布边界检查（防止新模板漏加标记）。
+    document.querySelectorAll(".m-title").forEach((el) => {
+      if (el.closest("[data-fit-title]")) return;
+      if (!outOfCanvas(el)) return;
+      report.push({
+        size: parseFloat(getComputedStyle(el).fontSize) || 0,
+        overflow: true,
+        outOfCanvas: true,
+        lines: 1,
+        text: String(el.innerText || "").replace(/\\s+/g, " ").trim().slice(0, 24)
+      });
+    });
+    window.__fitReport = report;
+    return report;
+  };
   return true;
 })()
 `;
@@ -123,6 +220,8 @@ const PROBE_SELECTOR_LIST = [
   ".v-item", ".v-toc .v-row", ".v-side .v-sec", ".v-side .v-page",
   ".v-line", ".v-end .v-big", ".v-end .v-note", ".v-tags .v-tag",
   ".v-foot", ".w-band .w-title", ".w-mark", ".w-sub",
+  // 媒材引擎（media-engine.ts）：标题 / 副标题 / 标签（以前漏采，标题被裁不报错）
+  ".m-title", ".m-sub", ".chip",
   // M3-c landscape 居中构图
   ".l-kicker", ".l-sub",
   // M3-e 实拍混合图
@@ -133,6 +232,19 @@ const PROBE_SELECTOR_LIST = [
   // M3 自定义模板（custom.ts）
   ".cu-text", ".cu-badge", ".cu-chip",
 ].join(",");
+
+/** 样式自检：隐藏窗口偶发异常时会把 <style> 当正文画进图里，此时必须重建窗口再截。 */
+const STYLE_CHECK_SCRIPT = `
+(() => {
+  try {
+    return {
+      tags: document.querySelectorAll("style").length,
+      sheets: document.styleSheets.length
+    };
+  } catch (error) {
+    return { tags: 0, sheets: 0 };
+  }
+})()`;
 
 const PROBE_SCRIPT = `
 (() => {
@@ -215,9 +327,29 @@ export async function captureHtml(
           RENDER_TIMEOUT_MS,
           "图片渲染超时：页面加载超过 30 秒"
         );
+        const styleState = (await win.webContents
+          .executeJavaScript(STYLE_CHECK_SCRIPT, true)
+          .catch(() => null)) as { tags: number; sheets: number } | null;
+        if (styleState && styleState.tags > 0 && styleState.sheets === 0) {
+          // 样式表没生效：CSS 文本会落进正文被当成内容画出来，重试时销毁重建窗口。
+          throw new Error("图片渲染失败：样式表未生效");
+        }
+        await win.webContents.executeJavaScript(FIT_TITLES_SCRIPT, true).catch(() => undefined);
         await win.webContents.executeJavaScript(WAIT_ASSETS_SCRIPT, true).catch(() => undefined);
         // 留一点时间给字体栅格化和 CSS 渐变稳定。
         await delay(WINDOW_READY_DELAY_MS);
+        // 回归检查：最小字号下仍放不下就报错，绝不把标题裁掉后静默出图。
+        const fitReport = (await win.webContents
+          .executeJavaScript("window.__fitReport || []", true)
+          .catch(() => [])) as Array<{ overflow?: boolean; lines?: number; text?: string; size?: number }>;
+        const overflows = (Array.isArray(fitReport) ? fitReport : []).filter((item) => item && item.overflow);
+        if (overflows.length) {
+          throw new Error(
+            `图片渲染失败：标题超出安全区（${overflows
+              .map((item) => `${item.lines || 1} 行「${item.text || ""}」收缩到 ${item.size || "?"}px 仍放不下`)
+              .join("；")}）`
+          );
+        }
         if (probe) {
           const blocks = (await win.webContents
             .executeJavaScript(PROBE_SCRIPT, true)
@@ -236,9 +368,11 @@ export async function captureHtml(
         return image.toPNG();
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        lastError = new Error(`图片渲染失败：${loadFailure || message}`);
+        // 统一前缀只加一次：内部错误本身已带「图片渲染失败：」时不再叠加。
+        const clean = message.replace(/^图片渲染失败：/, "");
+        lastError = new Error(`图片渲染失败：${loadFailure || clean}`);
         if (/^图片渲染失败：Electron 尚未就绪/.test(message)) break;
-        if (!/ERR_FAILED|超时|渲染进程退出/.test(`${message} ${loadFailure}`)) {
+        if (!/ERR_FAILED|超时|渲染进程退出|样式表未生效/.test(`${message} ${loadFailure}`)) {
           // 非环境类错误（例如模板问题）不必重试。
           break;
         }
@@ -576,6 +710,9 @@ export function checkBlocks(
       const a = blocks[i];
       const b = blocks[j];
       if (inside(a, b) || inside(b, a)) continue;
+      // 标题逐行堆叠（剪纸/手绘还会整体旋转），相邻行的轴对齐外框天然互相压边，
+      // 这不是内容重叠，跳过 title-title 之间、仅保留 title 与其它元素的检查。
+      if (String(a.c || "").includes("m-title") && String(b.c || "").includes("m-title")) continue;
       const overlapX = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
       const overlapY = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
       if (overlapX > 1 && overlapY > 1 && overlapX * overlapY > 6) {

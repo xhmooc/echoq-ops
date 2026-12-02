@@ -12,12 +12,15 @@ import {
   APP_NAME,
   DATA_DIR,
   HOST,
+  KEY_PATH,
   PORT,
   UPLOAD_DIR,
+  USER_DIR,
   WEB_STATIC_DIR,
   ensureDirs,
 } from "../core/config";
-import { closeDb } from "../core/db";
+import { closeDb, getDb } from "../core/db";
+import { ensureKey } from "../core/fernet";
 import { log } from "../core/log";
 import { startServer } from "../server/http";
 import { buildRouter } from "../server/routes";
@@ -33,17 +36,63 @@ const WEB_DIR = fs.existsSync(path.join(WEB_STATIC_DIR, "index.html"))
   ? WEB_STATIC_DIR
   : path.join(__dirname, "..", "..", "public");
 
-process.on("uncaughtException", (error) => {
-  log.error(`uncaughtException: ${error?.stack || String(error)}`);
-  // 进程状态已经不可信，继续运行可能带着损坏状态写库，直接退出。
-  app.exit(1);
-});
-process.on("unhandledRejection", (reason) => {
-  log.error(
-    `unhandledRejection: ${reason instanceof Error ? reason.stack : String(reason)}`
-  );
-  app.exit(1);
-});
+let fatalDigestOpen = false;
+
+/**
+ * 未捕获异常不再直接退出：
+ * 1) 记录到日志与 runtime-incident.json；
+ * 2) 把 running 的发布任务改成 pending_confirm，避免被误当成成功/继续重发；
+ * 3) 保留窗口并给出「继续运行 / 退出」的可恢复路径。
+ */
+function handleFatal(kind: string, error: unknown): void {
+  const detail = error instanceof Error ? error.stack || error.message : String(error);
+  log.error(`${kind}: ${detail}`);
+  try {
+    fs.writeFileSync(
+      path.join(USER_DIR, "runtime-incident.json"),
+      JSON.stringify({ kind, detail, at: Math.floor(Date.now() / 1000) }, null, 2),
+      "utf8"
+    );
+  } catch (writeError) {
+    log.error(`写入运行事故记录失败: ${String(writeError)}`);
+  }
+  try {
+    const stamp = Math.floor(Date.now() / 1000);
+    getDb()
+      .prepare(
+        "UPDATE jobs SET status='pending_confirm', result_state='pending_confirm', " +
+          "confirm_deadline=?, last_error=?, updated_at=? WHERE status='running'"
+      )
+      .run(stamp + 24 * 3600, `进程异常中断：${kind}`.slice(0, 500), stamp);
+  } catch (dbError) {
+    log.error(`标记中断任务失败: ${String(dbError)}`);
+  }
+  if (!app.isReady() || fatalDigestOpen) return;
+  fatalDigestOpen = true;
+  void dialog
+    .showMessageBox({
+      type: "error",
+      title: "应声运营遇到异常",
+      message: "程序捕获到未处理异常，已保留当前窗口。",
+      detail:
+        "正在执行的发布任务已被标记为「待确认」，请到发布记录里核对平台结果。\n" +
+        `事故记录：${path.join(USER_DIR, "runtime-incident.json")}`,
+      buttons: ["继续运行", "退出应用"],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+    })
+    .then((result) => {
+      fatalDigestOpen = false;
+      if (result.response === 1) app.exit(1);
+    })
+    .catch(() => {
+      fatalDigestOpen = false;
+    });
+}
+
+process.on("uncaughtException", (error) => handleFatal("uncaughtException", error));
+process.on("unhandledRejection", (reason) => handleFatal("unhandledRejection", reason));
 
 // Windows 会把带本机 UDP 监听的桌面程序当成服务并弹防火墙提示。抖音登录页会
 // 初始化 QUIC / WebRTC 探测，便携版每次解压路径不同，于是每次都弹一次。关掉
@@ -176,6 +225,14 @@ if (!locked) {
   app.whenReady().then(() => {
     ensureDirs();
     log.info(`desktop 启动，数据目录 ${DATA_DIR}`);
+    // 首次启动自动生成 secret.key；损坏则备份后重建，避免扫码前被 400 拦住。
+    try {
+      const key = ensureKey();
+      if (key.created) log.info(`已生成 Cookie 加密密钥：${KEY_PATH}`);
+      if (key.repaired) log.warn(`Cookie 加密密钥已重建（旧文件已备份）：${KEY_PATH}`);
+    } catch (error) {
+      log.error(`初始化 Cookie 加密密钥失败: ${String(error)}`);
+    }
     ipcMain.handle("echoq:pick-image", async () => {
       const result = await dialog.showOpenDialog({
         title: "选择公众号封面",

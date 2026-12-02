@@ -13,6 +13,7 @@ import { ASSETS_DIR, DATA_DIR, DESIGN_DIR, TMP_DIR, UPLOAD_DIR } from "../../cor
 import { log } from "../../core/log";
 import { validateDraft } from "../../core/platform";
 import { ffmpegPath } from "../../render/ffmpeg";
+import { captureTextEvidence } from "../../services/evidence";
 import {
   BiliError,
   addVideo,
@@ -234,10 +235,19 @@ export async function publish(
     log.error(
       `哔哩哔哩发布失败: ${error instanceof Error ? error.stack : String(error)}`
     );
+    const evidence = captureTextEvidence(
+      { platform: "bilibili", error: reason.message },
+      {
+        message: reason.message,
+        kind: reason.kind,
+        stack: error instanceof Error ? error.stack || "" : String(error),
+        content_type: contentType,
+      }
+    );
     return {
       ok: false,
       message: reason.message,
-      result: { stage: "publish", action: contentType },
+      result: { stage: "publish", action: contentType, evidence },
       kind: reason.kind,
     };
   }

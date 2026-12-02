@@ -14,7 +14,7 @@ public class WinCap {
 "@
 
 $proc = Get-Process | Where-Object {
-    $_.MainWindowHandle -ne 0 -and $_.ProcessName -like '*Pro*'
+    $_.MainWindowHandle -ne 0 -and $_.ProcessName -like 'EchoQ*'
 } | Select-Object -First 1
 
 if (-not $proc) {

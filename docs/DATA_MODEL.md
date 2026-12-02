@@ -1,6 +1,6 @@
 # 数据模型
 
-数据库：SQLite（WAL），默认位置 `%LOCALAPPDATA%\EchoQ-Ops\data\ops.db`。每个线程一个连接，`busy_timeout=10s`，外键开启。建表与迁移在 `ops/db.py::init_db` 的单个事务内完成，失败整体回滚。
+数据库：SQLite（WAL），默认位置 `%LOCALAPPDATA%\EchoQ-Ops\data\ops.db`。`busy_timeout=10s`，外键开启。建表与迁移在 `desktop/src/core/db.ts` 的单个事务内完成，失败整体回滚。
 
 ## 1. 关系
 
@@ -23,7 +23,7 @@ notification_events（站内消息）与 notifications（推送渠道）彼此�
 proxies  1 ──< accounts（按 URL 绑定，不做外键）
 ```
 
-平台不是独立表，而是 `platform` 枚举字段；可用平台以 `ops/platforms/` 注册表为准。
+平台不是独立表，而是 `platform` 枚举字段；可用平台以 `desktop/src/core/platform.ts` 注册表为准。
 
 ## 2. 表结构
 
@@ -45,6 +45,7 @@ proxies  1 ──< accounts（按 URL 绑定，不做外键）
 | probe_success_count | int | 冷却结束后连续探测成功次数；达到 `PROBE_SUCCESS_TARGET`（2）才恢复发布 |
 | group_name | text | 账号分组 |
 | tags | text | 标签数组（JSON） |
+| publish_capability | text | 公众号发表能力（JSON）：`{account_type, verified, publish_limit_per_day, mass_send, detail}`；由 `/check` 或 `/capability` 探测写入，探不到时为 `mass_send:null` |
 | enabled | int | 1 启用 |
 | status | text | `healthy` / `expired` / `unknown` / `disabled` |
 | last_error | text | 最近一次巡检错误 |
@@ -103,6 +104,7 @@ proxies  1 ──< accounts（按 URL 绑定，不做外键）
 | result_state | `normal` / `pending_confirm` |
 | confirm_deadline | 待确认的核对截止时间（提示用，不自动失败） |
 | submitted_at | 已提交到平台的时间；0 表示尚未提交。启动回收据此区分「结果未知」与「可安全重试」 |
+| publish_action | 公众号动作：`draft` / `publish`；其它平台为空串。历史行（空串）会被要求重新入队，不自动猜动作 |
 | last_error | 最近错误 |
 | created_at, updated_at | 时间戳 |
 
@@ -119,7 +121,7 @@ proxies  1 ──< accounts（按 URL 绑定，不做外键）
 | success | 0/1 |
 | message | 结果或错误（≤500 字） |
 | remote_note_id | 成功时的远端 ID；模拟发布为随机 24 位 |
-| result | 平台原始结果（JSON，≤4000 字）；失败时可能含 `evidence{screenshot,dom,captured_at}` |
+| result | 平台原始结果（JSON，≤4000 字）；失败时可能含 `evidence{id, captured_at, note, files:[{name,url,bytes}]}`，文件实际落在 `EVIDENCE_DIR` |
 | created_at | 时间戳 |
 
 模拟发布可用 `message LIKE '模拟发布%'` 或 `result.simulated=true` 识别，已发布内容接口会排除。
@@ -143,8 +145,8 @@ proxies  1 ──< accounts（按 URL 绑定，不做外键）
 | synced_at | 最近同步时间 |
 | metrics_synced_at | 最近一次指标写入时间 |
 | comment_synced_at | 最近一次评论同步时间 |
-| health_state | `unknown` / `normal` / `zero_views` / `risky` / `removed` |
-| health_note | 健康判断原因（≤300 字） |
+| health_state | 当前实现会写入 `unknown`（平台未返回指标）/ `zero_views`（有指标但浏览与互动全为 0）/ `normal`；`risky` / `removed` 为预留值，暂未写入 |
+| health_note | 健康判断原因（≤300 字），由同步时重算 |
 | health_checked_at | 最近健康检查时间 |
 | created_at / updated_at | 时间戳 |
 
@@ -153,6 +155,8 @@ proxies  1 ──< accounts（按 URL 绑定，不做外键）
 ### published_metrics_daily
 
 按日指标快照，用于趋势图。平台当天缺数据时**不写 0**，查询时返回 `null` 断点。
+
+写入时机：每次成功同步已发布内容后，按抓取当天（本地 `YYYY-MM-DD`）写入；同一 `note_id + day` 重复同步采用**覆盖**（后一次为准）。发布成功本身不回传指标，因此首次同步前不会有该表记录，`health_state` 为 `unknown`。
 
 | 字段 | 说明 |
 | --- | --- |
@@ -221,7 +225,7 @@ proxies  1 ──< accounts（按 URL 绑定，不做外键）
 
 ### settings
 
-`key TEXT PRIMARY KEY, value TEXT`。默认值在 `ops/config.py::DEFAULT_SETTINGS`，表里的值优先。
+`key TEXT PRIMARY KEY, value TEXT`。默认值在 `desktop/src/core/settings.ts`，表里的值优先。
 
 ## 3. 平台字段迁移
 
@@ -230,7 +234,7 @@ proxies  1 ──< accounts（按 URL 绑定，不做外键）
 1. 按 `SCHEMA` 建表（新表直接带全部列）；
 2. `_migrate_jobs_multi_account`：把旧版 jobs 的单列唯一约束升级为「草稿 + 账号」；
 3. `_migrate_published_metrics`：把旧版 `published_notes` 的指标列改成可空（重建表）；
-4. `_migrate_columns`：给旧库补平台字段、发布三态（含 `submitted_at`）、账号环境与 `probe_success_count`、作品健康与评论时间等新列；并给旧账号回填 `profile_key`；
+4. `_migrate_columns`：给旧库补平台字段、发布三态（含 `submitted_at`）、账号环境与 `probe_success_count`、作品健康与评论时间、`jobs.publish_action`、`accounts.publish_capability` 等新列；并给旧账号回填 `profile_key`；
 5. 按 `media_type='video'` 回填旧草稿的 `content_type='video'`；
 6. 清理旧 jobs 重复行，建唯一索引；
 7. 建各表 `platform` 索引。
@@ -255,11 +259,11 @@ proxies  1 ──< accounts（按 URL 绑定，不做外键）
 
 - `published_notes` 单次查询上限默认 2000 条（`OPS_PUBLISHED_QUERY_LIMIT`）、本地占位记录上限 500 条；超过后接口返回 `meta.truncated=true` 与提示，`total` 不是全库精确值。
 - `published_notes.views/likes/comments/collects` 可空：平台未返回时存 `NULL`，接口原样返回 `null`。旧库升级时只改列可空性，旧记录需重新同步一次才会获得空值语义。
-- 单次同步默认翻 2 页，最多 `OPS_SYNC_MAX_PAGES`（默认 20）页；平台还有更多内容时同步结果 `truncated=true`。
+- 单次同步默认翻 2 页，最多 `OPS_SYNC_MAX_PAGES`（默认 20，可调大）页；平台还有更多内容时同步结果 `truncated=true`。
 - `records` 只保留执行日志，不随账号删除而删除；如需清理请手动归档。
 - `raw` 字段为排查保留，体积较大；当前未做定期压缩。
 - `published_metrics_daily` 每天最多一条；同一天多次同步会覆盖为最新值。缺失日期不补 0，趋势图显示断点。
 - 评论缓存只包含平台已公开返回的评论；公众号只有文章页精选留言（`comments_mode=probe`，首次同步探测权限），自动同步只跑 `read` 模式的平台。
-- 发布失败现场保存到 `datas/ops/evidence/`（截图 + DOM），只保留最近 200 个文件。
+- 发布失败现场保存到 `%LOCALAPPDATA%\EchoQ-Ops\data\evidence\`（截图 + DOM），只保留最近 200 个文件。
 - 备份文件为 Fernet 加密的 zip，默认不含图片与密钥；图片备份只收 png/jpg/jpeg/webp/gif，总量上限约 1.5GB，视频不进备份。恢复后建议重启服务以清理旧数据库连接。
 - 风控冷却为阶梯式（15 分钟 / 1 小时 / 3 小时，24 小时内按次数升级），上限 3 小时；冷却结束后需连续探测成功 2 次（间隔约 5 分钟）才恢复发布。人工解除冷却直接恢复 `healthy`，并记一条 `manual_release` 审计。

@@ -2,17 +2,10 @@
 import { execute, getDb, queryAll, queryOne } from "../core/db";
 import { now } from "../core/config";
 import { decryptSession, getAccount } from "../core/accounts";
-import { deletePublished as deleteXhsNote } from "../platforms/xiaohongshu/adapter";
-import { deletePublished as deleteDouyinNote } from "../platforms/douyin/adapter";
-import { deleteDraft as deleteWechatDraft } from "../platforms/wechat/publish";
-import {
-  deletePublished as deleteBiliNote,
-  editPublished as editBiliNote,
-} from "../platforms/bilibili/adapter";
-import {
-  deletePublished as deleteChannelsNote,
-  editPublished as editChannelsNote,
-} from "../platforms/wechat_channels/adapter";
+import { WeChatClient } from "../platforms/wechat/client";
+import { deletePublishedViaUi } from "../platforms/wechat/ui-delete";
+import { editPublished as editBiliNote } from "../platforms/bilibili/adapter";
+import { editPublished as editChannelsNote } from "../platforms/wechat_channels/adapter";
 import {
   DEFAULT_PLATFORM,
   listPlatforms,
@@ -64,6 +57,7 @@ export function commentsMode(platform: string): "read" | "probe" | "none" {
 
 function noteUrl(platform: string, remoteId: string): string {
   if (platform === "xiaohongshu" && remoteId) return `https://www.xiaohongshu.com/explore/${remoteId}`;
+  if (platform === "douyin" && remoteId) return `https://www.douyin.com/video/${remoteId}`;
   return "";
 }
 
@@ -87,7 +81,10 @@ function syncedItem(row: Record<string, unknown>, local: Record<string, unknown>
     likes: row.likes,
     comments: row.comments,
     collects: row.collects,
-    metrics_available: ["views", "likes", "comments", "collects"].some((name) => row[name] !== null),
+    shares: row.shares ?? null,
+    metrics_available: ["views", "likes", "comments", "collects", "shares"].some(
+      (name) => row[name] !== null && row[name] !== undefined
+    ),
     published_at: row.published_at,
     url: row.url || noteUrl(platform, String(row.remote_note_id || "")),
     source: "platform",
@@ -125,6 +122,7 @@ function localItem(row: Record<string, unknown>): Record<string, unknown> {
     likes: null,
     comments: null,
     collects: null,
+    shares: null,
     metrics_available: false,
     published_at: row.created_at,
     url: noteUrl(platform, String(row.remote_note_id || "")),
@@ -287,7 +285,7 @@ export function listNotes(query: PublishedQuery): Record<string, unknown> {
       "d.images AS draft_images, d.media_type AS draft_media, a.name AS account_name, " +
       "a.nickname AS account_nickname FROM records r " +
       "LEFT JOIN drafts d ON d.id = r.draft_id LEFT JOIN accounts a ON a.id = r.account_id " +
-      "WHERE r.success = 1 AND (r.remote_note_id != '' OR r.platform = 'wechat_channels') " +
+      "WHERE r.success = 1 " +
       "AND r.message NOT LIKE '模拟发布%' " +
       "AND IFNULL(r.result, '') NOT LIKE '%simulated%'";
     const localArgs: unknown[] = [];
@@ -504,6 +502,21 @@ function persistEdit(input: {
   })();
 }
 
+export interface DeletePublishedResult {
+  ok: boolean;
+  message: string;
+  /** 平台要求扫码时置 true，删除流程在后台继续。 */
+  waiting?: boolean;
+  /** deleted / waiting_verification / timeout / cancelled / dialog / unsupported */
+  stage?: string;
+  remote_note_id?: string;
+}
+
+export type DeletePublishedResponse = DeletePublishedResult;
+
+/** 同一篇同时只允许一个删除流程，避免扫码等待期间重复提交。 */
+const deletingNotes = new Set<string>();
+
 export async function deletePublishedContent(input: {
   platform: unknown;
   account_id: unknown;
@@ -511,78 +524,145 @@ export async function deletePublishedContent(input: {
   record_id?: unknown;
   title?: unknown;
   desc?: unknown;
-}): Promise<{ ok: boolean; message: string }> {
+}): Promise<DeletePublishedResult> {
   const platform = normalizePlatform(input.platform);
   const accountId = Math.trunc(Number(input.account_id || 0));
   const remoteId = String(input.remote_note_id || "").trim();
   const recordId = Math.trunc(Number(input.record_id || 0));
-  if (!accountId) return { ok: false, message: "缺少账号 ID，无法删除" };
-  if (!remoteId && platform !== "wechat_channels") {
-    return { ok: false, message: "缺少平台内容 ID，无法删除" };
+  if (!accountId) return { ok: false, message: "缺少账号 ID，无法删除", stage: "unsupported" };
+  // 只开放公众号已发表文章删除；其它平台暂不提供该能力，明确拒绝而不是假装成功。
+  if (platform !== "wechat_mp") {
+    return {
+      ok: false,
+      message: `暂不支持删除${platformLabel(platform)}内容；目前只有公众号已发表文章支持删除`,
+      stage: "unsupported",
+    };
   }
+  if (!remoteId) return { ok: false, message: "缺少公众号文章 appmsgid，无法删除", stage: "unsupported" };
   const account = getAccount(accountId);
   const meta = contentMeta(platform, accountId, remoteId, recordId);
   const title = String(input.title || meta.title || "").trim();
-  const desc = String(input.desc || meta.desc || "").trim();
-  if (platform === "wechat_channels" && !remoteId && !title && !desc) {
-    return { ok: false, message: "缺少视频号作品标题，无法定位要删除的作品" };
+  if (!title) {
+    return { ok: false, message: "缺少文章标题，无法在发表记录中定位这篇文章", stage: "unsupported" };
   }
-  let result: { ok: boolean; message: string };
-  if (platform === "xiaohongshu") {
-    result = await deleteXhsNote(account, remoteId);
-  } else if (platform === "douyin") {
-    result = await deleteDouyinNote(decryptSession(account), remoteId, account.proxy || "");
-  } else if (platform === "wechat_mp") {
-    result = await deleteWechatDraft(decryptSession(account), remoteId, account.proxy || "");
-  } else if (platform === "bilibili") {
-    result = await deleteBiliNote(
-      decryptSession(account),
-      remoteId,
-      account.proxy || "",
-      meta.note_type
-    );
-  } else if (platform === "wechat_channels") {
-    result = await deleteChannelsNote(
-      decryptSession(account),
-      remoteId,
-      { title, desc },
-      account.proxy || ""
-    );
-  } else {
-    return { ok: false, message: `暂不支持删除 ${platformLabel(platform)} 的内容` };
+  const session = decryptSession(account);
+  const client = new WeChatClient(session, account.proxy || "");
+  const guardKey = `${accountId}:${remoteId}`;
+  if (deletingNotes.has(guardKey)) {
+    return {
+      ok: false,
+      message: "这篇正在删除中（可能正在等待扫码），请勿重复提交",
+      stage: "in_progress",
+      remote_note_id: remoteId,
+    };
   }
-  if (!result.ok) return result;
+  deletingNotes.add(guardKey);
+
+  let waitingResolver: (() => void) | null = null;
+  const waitingSignal = new Promise<void>((resolve) => {
+    waitingResolver = resolve;
+  });
+  const flow = deletePublishedViaUi({
+    session,
+    client,
+    token: String(session.token || ""),
+    title,
+    articleId: remoteId,
+    proxy: account.proxy || "",
+    visible: true,
+    onWaitingVerification: () => {
+      const resolve = waitingResolver;
+      waitingResolver = null;
+      resolve?.();
+    },
+  }).catch((error: unknown) => ({
+    stage: "failed" as const,
+    message: error instanceof Error ? error.message : String(error),
+    submitted: false,
+  }));
+
+  // 扫码走的异步路径：完成后把本地记录标成已删除，审计信息保留。
+  void flow
+    .then((outcome) => {
+      if (outcome.stage !== "deleted") return;
+      markWechatArticleDeleted(platform, accountId, remoteId, title, outcome.message);
+    })
+    .finally(() => {
+      deletingNotes.delete(guardKey);
+      try {
+        client.close();
+      } catch {
+        /* 忽略关闭失败 */
+      }
+    });
+
+  const raced = await Promise.race([
+    flow.then((outcome) => ({ kind: "done" as const, outcome })),
+    waitingSignal.then(() => ({ kind: "waiting" as const })),
+  ]);
+  if (raced.kind === "waiting") {
+    return {
+      ok: true,
+      waiting: true,
+      message: "已打开公众号删除窗口，等待管理员/运营者微信扫码验证；扫码后会自动继续删除",
+      stage: "waiting_verification",
+      remote_note_id: remoteId,
+    };
+  }
+
+  const outcome = raced.kind === "done" ? raced.outcome : await flow;
+  deletingNotes.delete(guardKey);
+  try {
+    client.close();
+  } catch {
+    /* 忽略关闭失败 */
+  }
+  if (outcome.stage === "deleted") {
+    markWechatArticleDeleted(platform, accountId, remoteId, title, outcome.message);
+    return { ok: true, message: outcome.message, stage: "deleted", remote_note_id: remoteId };
+  }
+  return {
+    ok: false,
+    message: outcome.message,
+    stage: outcome.stage,
+    remote_note_id: remoteId,
+  };
+}
+
+/** 删除成功后不删本地行，只标记 removed，并写一条删除审计记录。 */
+function markWechatArticleDeleted(
+  platform: string,
+  accountId: number,
+  remoteId: string,
+  title: string,
+  message: string
+): void {
   const stamp = now();
-  const cleanupId = recordId || meta.record_id;
-  getDb().transaction(() => {
-    if (remoteId) {
-      execute(
-        "DELETE FROM published_notes WHERE platform=? AND account_id=? AND remote_note_id=?",
-        platform,
-        accountId,
-        remoteId
-      );
-      execute(
-        "DELETE FROM note_comments WHERE platform=? AND remote_note_id=?",
-        platform,
-        remoteId
-      );
-      execute(
-        "DELETE FROM records WHERE platform=? AND account_id=? AND remote_note_id=?",
-        platform,
-        accountId,
-        remoteId
-      );
-    }
-    if (cleanupId) execute("DELETE FROM records WHERE id=?", cleanupId);
-    execute(
-      "UPDATE accounts SET published_synced_at=?, updated_at=? WHERE id=?",
-      stamp,
-      stamp,
-      accountId
-    );
-  })();
-  return result;
+  execute(
+    "UPDATE published_notes SET health_state='removed', health_note=?, health_checked_at=?, updated_at=? " +
+      "WHERE platform=? AND account_id=? AND remote_note_id=?",
+    message,
+    stamp,
+    stamp,
+    platform,
+    accountId,
+    remoteId
+  );
+  execute(
+    "INSERT INTO records(job_id, draft_id, account_id, platform, success, message, remote_note_id, result, created_at) " +
+      "VALUES(NULL, NULL, ?, 'wechat_mp', 1, ?, ?, ?, ?)",
+    accountId,
+    message,
+    remoteId,
+    JSON.stringify({ action: "delete", stage: "deleted", title, note: "只从公众号历史消息中移除，已发送给用户的消息不受影响" }),
+    stamp
+  );
+  execute(
+    "UPDATE accounts SET published_synced_at=?, updated_at=? WHERE id=?",
+    stamp,
+    stamp,
+    accountId
+  );
 }
 
 export async function editPublishedContent(input: {

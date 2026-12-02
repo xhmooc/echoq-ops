@@ -299,7 +299,13 @@ export function quickCreateSchedule(payload: Record<string, unknown>): Record<st
   const accountId = account?.id ?? null;
   let config: Record<string, unknown>;
   if (what === "publish") {
-    config = { limit: 1, visibility: 1, account_ids: accountId ? [accountId] : [] };
+    config = {
+      limit: 1,
+      visibility: 1,
+      account_ids: accountId ? [accountId] : [],
+      publish_action:
+        platform === "wechat_mp" ? String(payload.publish_action || "publish") : "",
+    };
   } else if (what === "mine") {
     config = {
       mode: "keyword",
@@ -324,9 +330,14 @@ export function quickCreateSchedule(payload: Record<string, unknown>): Record<st
       from_pool: 1,
       tone,
       with_cards: true,
+      // 默认每轮随机模板；card_style_mode=fixed 时用 card_style。
+      card_style_mode: String(payload.card_style_mode || "random"),
       card_style: style,
+      card_style_pool: Array.isArray(payload.card_style_pool) ? payload.card_style_pool : [],
       use_llm: true,
       publish: true,
+      publish_action:
+        platform === "wechat_mp" ? String(payload.publish_action || "publish") : "",
       visibility: 1,
     };
   }

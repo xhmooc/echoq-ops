@@ -2,8 +2,8 @@
 import {
   appendTopics,
   complianceIssues,
+  fitTitleToLimit,
   normalizeDesc,
-  normalizeTitle,
   normalizeTopics,
 } from "../core/contentText";
 import { DEFAULT_PLATFORM, normalizePlatform, platformLabel, specOf } from "../core/platform";
@@ -35,7 +35,7 @@ function offlineXhs(seed: string, parts: string[], product: boolean): [string, s
     lines.push("", `顺便说一句，我自己在用「${name}」，${pitch}`.trim());
   }
   lines.push("", "你卡在哪一步？");
-  return [normalizeTitle(seed, seed, 20), lines.join("\n"), normalizeTopics([], seed, 6)];
+  return [fitTitleToLimit(seed, seed, 20), lines.join("\n"), normalizeTopics([], seed, 6)];
 }
 
 function offlineWechat(
@@ -85,7 +85,7 @@ function offlineWechat(
   }
   lines.push(closing);
   return [
-    normalizeTitle(`${seed}：我的做法与三个关键步骤`, seed, 64),
+    fitTitleToLimit(`${seed}：我的做法与三个关键步骤`, seed, 64),
     lines.join("\n"),
     normalizeTopics([], seed, 3),
   ];
@@ -102,7 +102,7 @@ function offlineDouyin(seed: string, parts: string[], product: boolean): [string
   ];
   if (product) lines.push(`我自己在用「${getSetting("product_name", "应声面试 Pro")}」，省了不少时间。`);
   lines.push("你卡在哪一步？");
-  return [normalizeTitle(`${seed}，先别急着找方法`, seed, 55), lines.join("\n"), normalizeTopics([], seed, 4)];
+  return [fitTitleToLimit(`${seed}，先别急着找方法`, seed, 55), lines.join("\n"), normalizeTopics([], seed, 4)];
 }
 
 export interface CopyResult {
@@ -144,7 +144,7 @@ export function generateFromBrief(
       : platform === "douyin"
         ? offlineDouyin(seed, parts, Boolean(options.product))
         : offlineXhs(seed, parts, Boolean(options.product));
-  const title = normalizeTitle(rawTitle, seed, spec.title_max);
+  const title = fitTitleToLimit(rawTitle, seed, spec.title_max);
   const topics = options.tags === false ? [] : normalizeTopics(rawTopics, options.topic || "", platform === "wechat_mp" ? 3 : 6);
   const body = options.tags === false ? rawBody : appendTopics(rawBody, topics, platform);
   const finalDesc = normalizeDesc(body, topics, spec.desc_max, platform);
@@ -187,7 +187,14 @@ export function generateCopy(
 /** 调云端模型生成文案；未登录或失败时保留离线结果，并返回可读原因供前端提示。 */
 export async function generateCopyWithLlm(
   brief: string,
-  options: { topic?: string; tone?: string; tags?: boolean; product?: boolean; platform?: string } = {}
+  options: {
+    topic?: string;
+    tone?: string;
+    tags?: boolean;
+    product?: boolean;
+    platform?: string;
+    rewrite?: boolean;
+  } = {}
 ): Promise<CopyResult> {
   const base = generateFromBrief(brief, options);
   const blocked = blockedReason("llm");
@@ -227,7 +234,7 @@ export async function generateCopyWithLlm(
   }
   const spec = specOf(base.platform);
   const seed = String(options.topic || "").trim() || sentences(brief)[0] || "今天想聊一件事";
-  const title = normalizeTitle(parsed.title || base.title, seed, spec.title_max);
+  const title = fitTitleToLimit(parsed.title || base.title, seed, spec.title_max);
   const topics =
     options.tags === false
       ? []
@@ -256,10 +263,13 @@ export async function generateCopyWithLlm(
 function buildLlmPrompt(
   base: CopyResult,
   brief: string,
-  options: { topic?: string; tone?: string; tags?: boolean }
+  options: { topic?: string; tone?: string; tags?: boolean; rewrite?: boolean }
 ): string {
   return [
     `平台：${base.platform_name}`,
+    options.rewrite
+      ? "任务：在保留原文事实与观点的前提下重写，不要新增未出现的事实。"
+      : "任务：根据素材写一篇新文案。",
     `标题不超过 ${base.title_max} 字。`,
     base.platform === "wechat_mp"
       ? "正文 800-2000 字，结构清晰，可用小标题。"
@@ -295,21 +305,23 @@ function parseModelJson(text: string): { title: string; body: string; tags: stri
   }
 }
 
-export function rewriteCopy(
+export async function rewriteCopy(
   title: string,
   body: string,
   options: { angle?: string; tone?: string; platform?: string } = {}
-): CopyResult {
+): Promise<CopyResult> {
   const platform = normalizePlatform(options.platform || DEFAULT_PLATFORM);
   const angle = String(options.angle || "").trim();
   const brief = `${title}。${body}${angle ? `。${angle}` : ""}`;
-  const result = generateFromBrief(brief, {
+  // 先尝试真实模型；未登录/失败时 generateCopyWithLlm 会回落到离线模板，
+  // 并在 llm_error 里说明原因，调用方可以直接展示。
+  return generateCopyWithLlm(brief, {
     topic: title,
     tone: options.tone,
     tags: true,
     platform,
+    rewrite: true,
   });
-  return { ...result, engine: "offline", llm_error: "", retryable: false };
 }
 
 export function checkCopy(
@@ -320,7 +332,7 @@ export function checkCopy(
   const spec = specOf(platform);
   return {
     issues: complianceIssues(`${title}\n${desc}`),
-    title_length: normalizeTitle(title, "", spec.title_max).length,
+    title_length: fitTitleToLimit(title, "", spec.title_max).length,
     desc_length: String(desc || "").length,
     platform: normalizePlatform(platform),
     title_max: spec.title_max,

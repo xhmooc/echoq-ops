@@ -13,7 +13,8 @@ import type { AccountRow } from "../core/accounts";
 import { DEFAULT_PLATFORM, normalizePlatform, platformLabel } from "../core/platform";
 import { mine as xhsMine } from "../platforms/xiaohongshu/adapter";
 import { renderDesignCards, renderDraftCards } from "../render/cards";
-import { generateCopy } from "./copy";
+import { generateCopyWithLlm, generateFromBrief } from "./copy";
+import { chooseTemplate, type TemplateChoice } from "./cardTemplates";
 import { createManual, getDraft, updateDraft } from "./drafts";
 import { enqueue, enqueueTargets } from "./queue";
 import { computeNext, KINDS } from "./schedules";
@@ -230,27 +231,50 @@ function keywordList(value: unknown): string[] {
   return [];
 }
 
-/** 从选题生成草稿；与 Python 的 create_drafts 对齐（生成后把选题标记为 used）。 */
-function createDraftsFromTopics(
+/**
+ * 从选题生成草稿；与 Python 的 create_drafts 对齐（生成后把选题标记为 used）。
+ *
+ * 默认走真实模型，未登录/调用失败会由 generateCopyWithLlm 回落到离线模板；
+ * 每篇草稿的 engine 写进 source_note，运行记录里能回看这次用的是哪种。
+ */
+async function createDraftsFromTopics(
   topicIds: number[],
   options: {
     accountId?: number | null;
     tone?: string;
     variants?: number;
     platform?: string;
+    product?: boolean;
+    useLlm?: boolean;
   } = {}
-): Record<string, unknown>[] {
+): Promise<{ drafts: Record<string, unknown>[]; engines: Record<string, string> }> {
   const platform = normalizePlatform(options.platform || DEFAULT_PLATFORM);
   const variants = Math.max(1, Math.min(3, Math.trunc(Number(options.variants || 1))));
+  const useLlm = options.useLlm !== false;
   const created: Record<string, unknown>[] = [];
+  const engines: Record<string, string> = {};
   for (const topicId of topicIds) {
     const topic = queryOne<Record<string, unknown>>("SELECT * FROM topics WHERE id = ?", topicId);
     if (!topic) throw new Error(`选题不存在: ${topicId}`);
+    const title = String(topic.title || "");
+    const angle = String(topic.angle || "");
+    const brief = angle ? `${title}。${angle}` : title;
     for (let index = 0; index < variants; index += 1) {
-      const copy = generateCopy(topic, {
-        tone: options.tone || "",
-        platform,
-      });
+      const copy = useLlm
+        ? await generateCopyWithLlm(brief, {
+            topic: title,
+            tone: options.tone || "",
+            platform,
+            product: Boolean(options.product),
+          })
+        : generateFromBrief(brief, {
+            topic: title,
+            tone: options.tone || "",
+            platform,
+            product: Boolean(options.product),
+          });
+      const engine = copy.engine === "offline" ? "offline" : "llm";
+      const source = `schedule:${engine}${copy.llm_error ? `:${short(copy.llm_error, 60)}` : ""}`;
       const draft = createManual({
         topic_id: topicId,
         account_id: options.accountId ?? null,
@@ -260,19 +284,25 @@ function createDraftsFromTopics(
         topics: copy.topics,
         body_md: copy.body_md,
         body_html: copy.body_html,
-        source_note: "schedule",
+        source_note: source,
       });
       created.push(draft);
+      engines[String(draft.id)] = engine;
     }
     updateTopic(topicId, { status: "used" });
   }
-  return created;
+  return { drafts: created, engines };
 }
 
-/** 给草稿自动配图；链路里配图失败必须算作草稿环失败。 */
+/**
+ * 给草稿自动配图；链路里配图失败必须算作草稿环失败。
+ *
+ * 每一轮只选一个模板，本轮所有草稿共用：同一篇的多页天然一致，
+ * 不同轮次按配置随机或固定。
+ */
 async function decorateCards(
   drafts: Record<string, unknown>[],
-  style: string,
+  choice: TemplateChoice,
   strict = false
 ): Promise<Record<string, unknown>[]> {
   const updated: Record<string, unknown>[] = [];
@@ -280,9 +310,7 @@ async function decorateCards(
   for (const draft of drafts) {
     const draftId = Number(draft.id);
     try {
-      const result = style
-        ? await renderDesignCards(draftId, style)
-        : await renderDraftCards(draftId, {});
+      const result = await renderDesignCards(draftId, choice.style);
       updated.push(result as Record<string, unknown>);
     } catch (error) {
       const message = short(error instanceof Error ? error.message : String(error), 160);
@@ -294,7 +322,7 @@ async function decorateCards(
     throw new StageError(
       "draft",
       `${failures.length} 篇草稿配图失败：${failures[0].error}`,
-      { draft_ids: updated.map((item) => item.id), failures }
+      { draft_ids: updated.map((item) => item.id), failures, card_style: choice.style }
     );
   }
   return updated;
@@ -315,14 +343,19 @@ function runDraft(schedule: ScheduleRow, config: Record<string, unknown>): Promi
     }
     if (!topicIds.length) throw new Error("选题池为空，先用「定时找选题」或手动添加");
     const accountId = config.account_id ? Number(config.account_id) : null;
-    let drafts = createDraftsFromTopics(topicIds, {
+    const built = await createDraftsFromTopics(topicIds, {
       accountId,
       tone: String(config.tone || ""),
       variants: Number(config.variants || 1),
       platform,
+      product: Boolean(config.product),
+      useLlm: config.use_llm !== false,
     });
+    let drafts = built.drafts;
+    let template: TemplateChoice | null = null;
     if (config.with_cards) {
-      drafts = await decorateCards(drafts, String(config.card_style || ""), true);
+      template = chooseTemplate(config);
+      drafts = await decorateCards(drafts, template, true);
     }
     return {
       message: `从 ${topicIds.length} 个选题生成 ${drafts.length} 篇草稿`,
@@ -330,6 +363,17 @@ function runDraft(schedule: ScheduleRow, config: Record<string, unknown>): Promi
         topic_ids: topicIds,
         draft_ids: drafts.map((draft) => draft.id),
         with_cards: Boolean(config.with_cards),
+        copy_engines: built.engines,
+        card_template: template
+          ? {
+            mode: template.mode,
+            style: template.style,
+            pool_size: template.pool.length,
+            fallback: template.fallback,
+            ...(template.fallback_reason ? { fallback_reason: template.fallback_reason } : {}),
+            ...(template.ignored.length ? { ignored: template.ignored } : {}),
+          }
+          : null,
       },
     };
   })();
@@ -400,15 +444,18 @@ async function publishDrafts(
     };
   }
 
+  // 公众号：定时链路默认直接发表，除非任务显式配置 publish_action=draft。
+  const action =
+    platform === "wechat_mp" ? String(config.publish_action || "publish") : "";
   const jobs: Record<string, unknown>[] = [];
   const errors: string[] = [...blocked];
   for (const draft of ready) {
     try {
       if (accountIds.length) {
-        const batch = enqueueTargets(Number(draft.id), accountIds);
+        const batch = enqueueTargets(Number(draft.id), accountIds, 0, action);
         jobs.push(...batch);
       } else {
-        jobs.push(enqueue(Number(draft.id)));
+        jobs.push(enqueue(Number(draft.id), null, 0, action));
       }
     } catch (error) {
       errors.push(`#${draft.id} ${error instanceof Error ? error.message : String(error)}`);
@@ -514,28 +561,49 @@ async function runChain(schedule: ScheduleRow, config: Record<string, unknown>) 
 
     stage = "draft";
     const withCards = config.with_cards === undefined ? true : Boolean(config.with_cards);
-    drafts = createDraftsFromTopics(topicIds, {
+    const built = await createDraftsFromTopics(topicIds, {
       accountId: config.account_id ? Number(config.account_id) : null,
       tone: String(config.tone || ""),
       variants: 1,
       platform: schedulePlatform(schedule),
+      product: Boolean(config.product),
+      useLlm: config.use_llm !== false,
     });
-    if (withCards) drafts = await decorateCards(drafts, String(config.card_style || ""), true);
+    drafts = built.drafts;
+    let template: TemplateChoice | null = null;
+    if (withCards) {
+      template = chooseTemplate(config);
+      drafts = await decorateCards(drafts, template, true);
+    }
     const imageCount = drafts.reduce(
       (total, draft) => total + ((draft.images as unknown[]) || []).length,
       0
     );
     const draftIds = drafts.map((draft) => Number(draft.id));
+    const engines = Object.values(built.engines);
+    const llmCount = engines.filter((item) => item === "llm").length;
     stages.push({
       key: "draft",
       label: STAGE_LABELS.draft,
       status: "success",
       summary:
         `从 ${topicIds.length} 个选题生成 ${drafts.length} 篇草稿` +
+        (engines.length ? `（模型 ${llmCount} / 离线 ${engines.length - llmCount}）` : "") +
         (imageCount ? `，配图 ${imageCount} 张` : "，未配图"),
       draft_ids: draftIds,
       with_cards: withCards,
       image_count: imageCount,
+      copy_engines: built.engines,
+      card_template: template
+        ? {
+            mode: template.mode,
+            style: template.style,
+            pool_size: template.pool.length,
+            fallback: template.fallback,
+            ...(template.fallback_reason ? { fallback_reason: template.fallback_reason } : {}),
+            ...(template.ignored.length ? { ignored: template.ignored } : {}),
+          }
+        : null,
     });
 
     stage = "publish";
@@ -770,6 +838,8 @@ export async function runSchedule(
 }
 
 let scheduling = false;
+let lastScheduleTickAt = 0;
+let scheduleTickCount = 0;
 
 export async function tickSchedules(limit = 2): Promise<Record<string, unknown>> {
   if (scheduling) {
@@ -789,6 +859,8 @@ export async function tickSchedules(limit = 2): Promise<Record<string, unknown>>
     return { ran: results.length, results };
   } finally {
     scheduling = false;
+    lastScheduleTickAt = now();
+    scheduleTickCount += 1;
   }
 }
 
@@ -867,13 +939,20 @@ export async function rerunStage(runId: number, stage = ""): Promise<Record<stri
         .filter((item) => Number.isFinite(item) && item > 0);
       if (!topicIds.length) throw new Error("上一次执行没有留下选题，无法只重跑草稿环节");
       const withCards = config.with_cards === undefined ? true : Boolean(config.with_cards);
-      let drafts = createDraftsFromTopics(topicIds, {
+      const built = await createDraftsFromTopics(topicIds, {
         accountId: config.account_id ? Number(config.account_id) : null,
         tone: String(config.tone || ""),
         variants: 1,
         platform: schedulePlatform(schedule),
+        product: Boolean(config.product),
+        useLlm: config.use_llm !== false,
       });
-      if (withCards) drafts = await decorateCards(drafts, String(config.card_style || ""));
+      let drafts = built.drafts;
+      let template: TemplateChoice | null = null;
+      if (withCards) {
+        template = chooseTemplate(config);
+        drafts = await decorateCards(drafts, template);
+      }
       const imageCount = drafts.reduce(
         (total, draft) => total + ((draft.images as unknown[]) || []).length,
         0
@@ -887,6 +966,17 @@ export async function rerunStage(runId: number, stage = ""): Promise<Record<stri
         draft_ids: drafts.map((draft) => draft.id),
         with_cards: withCards,
         image_count: imageCount,
+        copy_engines: built.engines,
+        card_template: template
+          ? {
+            mode: template.mode,
+            style: template.style,
+            pool_size: template.pool.length,
+            fallback: template.fallback,
+            ...(template.fallback_reason ? { fallback_reason: template.fallback_reason } : {}),
+            ...(template.ignored.length ? { ignored: template.ignored } : {}),
+          }
+          : null,
       };
       output.draft_ids = entry.draft_ids;
     } else {
@@ -1052,6 +1142,10 @@ export function schedulerStatus(): Record<string, unknown> {
     enabled: Number(row?.enabled || 0),
     running: Number(row?.running || 0),
     paused: Number(row?.paused || 0),
+    // 调度循环是否真的在跑，来自 tickSchedules 的实际执行记录。
+    loop_running: lastScheduleTickAt > 0,
+    last_tick_at: lastScheduleTickAt,
+    ticks: scheduleTickCount,
     kinds: KINDS,
     focus_keywords: focusKeywords(),
   };

@@ -6,6 +6,7 @@ import { ProxyAgent, fetch } from "undici";
 import { BACKUP_DIR, DATA_DIR, DB_PATH, KEY_PATH, now } from "../core/config";
 import { execute, queryAll, queryOne } from "../core/db";
 import { DEFAULT_SETTINGS, allSettings, getSetting, SETTING_KEYS, setSetting } from "../core/settings";
+import { status as cloudStatus } from "./cloud";
 
 // ---------------------------------------------------------------- 代理
 
@@ -379,22 +380,30 @@ export function backupPath(name: string): string {
 export function settingsPublic(): Record<string, unknown> {
   const values = allSettings();
   delete values.llm_api_key;
+  // 真实云端状态：登录态、订阅可用性、剩余额度都来自 /v1 侧缓存的账号状态。
+  const cloud = cloudStatus();
+  const loggedIn = Boolean(cloud.logged_in);
+  const allowed = Boolean(cloud.generation_allowed);
+  const subscription = (cloud.subscription || {}) as Record<string, unknown>;
   return {
     values,
     app_version: app.getVersion(),
     llm: {
-      configured: false,
-      // Node 版当前只有离线模板，前端据此显示「离线模板」而不是误报「账号不可用」。
-      offline_only: true,
+      configured: loggedIn && allowed,
+      offline_only: !(loggedIn && allowed),
       base_url: `${String(
         process.env.OPS_CLOUD_BASE_URL || "https://ops.echoq.cn"
       ).replace(/\/+$/, "")}/v1`,
       model: getSetting("llm_model", "deepseek-chat") || "deepseek-chat",
       timeout_sec: 45,
-      logged_in: false,
-      subscription: {},
-      remaining_units: null,
-      reason: "Node 版尚未接入云端账号，文案生成暂用本地模式",
+      logged_in: loggedIn,
+      subscription,
+      remaining_units: subscription.remaining_units ?? null,
+      reason: !loggedIn
+        ? "未登录云端账号，文案生成使用本地模板"
+        : allowed
+          ? ""
+          : "云端订阅不可用，文案生成使用本地模板",
     },
     data_dir: DATA_DIR,
     db_path: DB_PATH,

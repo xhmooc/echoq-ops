@@ -18,6 +18,12 @@ export interface ContentSpec {
   requires_media: boolean;
   topics: string;
   notes: string;
+  /** 单个视频的上限；与上传接口 128MB 上限保持一致。 */
+  max_bytes?: number;
+  max_duration_sec?: number;
+  /** 视频宽高比（width / height）允许区间。 */
+  min_aspect?: number;
+  max_aspect?: number;
 }
 
 export interface VisibilityOption {
@@ -38,6 +44,8 @@ export interface PlatformMeta {
   default_content_type: string;
   content_types: ContentSpec[];
   visibility_options: VisibilityOption[];
+  /** 平台自定义的发布动作（如公众号的存草稿/直接发表）。 */
+  publish_actions?: Array<{ value: string; label: string; note: string }>;
   default_daily_limit: number;
   default_min_interval_sec: number;
   features: Record<string, boolean>;
@@ -112,7 +120,7 @@ const PLATFORMS: Record<string, PlatformMeta> = {
     status: "ready",
     color: "#07c160",
     login_hint: "公众号管理员用微信扫码登录公众平台",
-    docs: "微信公众平台 · 图文消息 / 图片消息（只写草稿）",
+    docs: "微信公众平台 · 图文消息 / 图片消息（可存草稿或直接发表，取决于账号认证状态）",
     topic_style: "topic",
     default_content_type: "long_article",
     content_types: [
@@ -127,7 +135,7 @@ const PLATFORMS: Record<string, PlatformMeta> = {
         requires_media: true,
         topics: "topic",
         notes:
-          "标题 ≤64 字，正文 ≤2 万字，必须 1 张封面图（jpg/png，≤10MB）；只保存到草稿箱，发表/群发请在后台人工完成。",
+          "标题 ≤64 字，正文 ≤2 万字，必须 1 张封面图（jpg/png，≤10MB）；可保存草稿，也可直接发表（需账号已认证且当日额度未用尽）。",
       },
       {
         key: "image_message",
@@ -140,11 +148,16 @@ const PLATFORMS: Record<string, PlatformMeta> = {
         requires_media: true,
         topics: "topic",
         notes:
-          "图片消息（贴图）：1-9 张 jpg/png 原图（单张 ≤10MB），标题 ≤64 字，短文案 ≤1000 字；图片按原比例竖排。只保存到草稿箱。",
+          "图片消息（贴图）：1-9 张 jpg/png 原图（单张 ≤10MB），标题 ≤64 字，短文案 ≤1000 字；图片按原比例竖排。可保存草稿或直接发表。",
       },
     ],
     visibility_options: [
-      { value: 1, label: "保存草稿", note: "只进草稿箱，不推送；发表请在公众号后台人工确认" },
+      { value: 1, label: "保存草稿", note: "只进草稿箱，不推送、不占发表额度" },
+      { value: 2, label: "直接发表", note: "提交后即时对读者可见；失败或结果未知时不会自动重试" },
+    ],
+    publish_actions: [
+      { value: "draft", label: "保存草稿", note: "只进草稿箱，不占发表额度" },
+      { value: "publish", label: "直接发送", note: "调用发表接口，成功后读者立即可见" },
     ],
     default_daily_limit: 1,
     default_min_interval_sec: 0,
@@ -152,6 +165,9 @@ const PLATFORMS: Record<string, PlatformMeta> = {
       login_cookie: false,
       login_qr: true,
       publish: true,
+      // 平台具备「直接发表」能力，但能否用取决于账号是否认证；
+      // 账号级真实能力见 accounts.publish_capability（由 health-check 探测写入）。
+      mass_send: true,
       fetch_published: true,
       schedule: true,
     },
@@ -183,7 +199,12 @@ const PLATFORMS: Record<string, PlatformMeta> = {
         max_images: 1,
         requires_media: true,
         topics: "hashtag",
-        notes: "1 个视频（≤4GB、≤15 分钟），文案（含标题）≤1000 字，标题建议 ≤55 字。",
+        notes:
+          "1 个视频（应用内上传上限 128MB、≤15 分钟，9:16~16:9），文案（含标题）≤1000 字，标题建议 ≤55 字。",
+        max_bytes: 128 * 1024 * 1024,
+        max_duration_sec: 15 * 60,
+        min_aspect: 9 / 16,
+        max_aspect: 16 / 9,
       },
       {
         key: "image_text",
@@ -209,12 +230,14 @@ const PLATFORMS: Record<string, PlatformMeta> = {
       login_cookie: false,
       login_qr: true,
       publish: true,
+      // 作品管理页已支持真实回读（浏览器会话 + 页面解析）。
       fetch_published: true,
       schedule: true,
     },
     comments_mode: "none",
     data_sources: [
-      "播放量、点赞、评论、收藏：创作者中心作品列表接口，失败时回退页面可见数据。",
+      "播放量、点赞、评论、分享：创作者中心作品管理页（列表接口优先，DOM 解析兜底）。",
+      "可见范围、发布时间、封面、作品链接：作品管理页返回的卡片信息。",
       "平台未返回的指标留空，不写 0。",
     ],
   },
@@ -372,6 +395,12 @@ export function platformLabel(key: unknown): string {
   return PLATFORMS[value]?.name || value;
 }
 
+/** 只有真正实现作品回读的平台才允许进入同步流程。 */
+export function supportsPublishedSync(key: unknown): boolean {
+  const value = String(key ?? DEFAULT_PLATFORM);
+  return value === "wechat_mp" || value === "xiaohongshu" || value === "douyin";
+}
+
 export function isPlatformReady(key: unknown): boolean {
   return PLATFORMS[String(key ?? DEFAULT_PLATFORM)]?.status === "ready";
 }
@@ -405,6 +434,7 @@ export function describePlatform(key: string): Record<string, unknown> {
       (item) => previewEnabled() || !PREVIEW_CONTENT_TYPES.has(item.key)
     ),
     visibility_options: meta.visibility_options,
+    publish_actions: meta.publish_actions || [],
     limits: {
       daily_limit: meta.default_daily_limit,
       min_interval_sec: meta.default_min_interval_sec,
@@ -420,23 +450,57 @@ export function listPlatforms(): Record<string, unknown>[] {
 
 export function validateDraft(
   platform: unknown,
-  payload: { title?: string; desc?: string; images?: unknown[]; media_type?: string },
+  payload: {
+    title?: string;
+    desc?: string;
+    images?: unknown[];
+    media_type?: string;
+    /** 可选媒体元数据：有值时做时长 / 宽高比 / 大小校验。 */
+    size_bytes?: number;
+    duration_sec?: number;
+    width?: number;
+    height?: number;
+  },
   contentType = ""
 ): string[] {
   const meta = platformMeta(platform);
   const spec = contentType ? specOf(platform, contentType) : specForMedia(platform, payload.media_type || "");
   const title = String(payload.title || "").trim();
+  const titleChars = Array.from(title).length; // emoji / 代理对算 1 个字，与保存校验一致
   const desc = String(payload.desc || "").trim();
   const images = Array.isArray(payload.images) ? payload.images : [];
   const problems: string[] = [];
   const noisy = (text: string) => text.includes("个素材，当前");
   if (!title) problems.push("标题不能为空");
-  else if (title.length > spec.title_max) problems.push(`标题最多 ${spec.title_max} 字，当前 ${title.length} 字`);
+  else if (titleChars > spec.title_max) problems.push(`标题最多 ${spec.title_max} 字，当前 ${titleChars} 字`);
   if (!desc) problems.push("正文不能为空");
   else if (desc.length > spec.desc_max) problems.push(`正文最多 ${spec.desc_max} 字，当前 ${desc.length} 字`);
   if (spec.requires_media && !images.length) problems.push(`${spec.label}需要至少 ${Math.max(1, spec.min_images)} 个素材`);
   if (images.length && images.length < spec.min_images) problems.push(`${spec.label}至少需要 ${spec.min_images} 个素材`);
   if (spec.max_images && images.length > spec.max_images) problems.push(`${spec.label}最多 ${spec.max_images} 个素材，当前 ${images.length} 个`);
+  const size = Number(payload.size_bytes || 0);
+  if (spec.max_bytes && size > 0 && size > spec.max_bytes) {
+    problems.push(
+      `${spec.label}文件最大 ${(spec.max_bytes / 1024 / 1024).toFixed(0)}MB，当前 ${(size / 1024 / 1024).toFixed(1)}MB`
+    );
+  }
+  const duration = Number(payload.duration_sec || 0);
+  if (spec.max_duration_sec && duration > 0 && duration > spec.max_duration_sec) {
+    problems.push(
+      `${spec.label}时长最长 ${Math.round(spec.max_duration_sec / 60)} 分钟，当前 ${(duration / 60).toFixed(1)} 分钟`
+    );
+  }
+  const width = Number(payload.width || 0);
+  const height = Number(payload.height || 0);
+  if (width > 0 && height > 0) {
+    const aspect = width / height;
+    if ((spec.min_aspect && aspect < spec.min_aspect - 1e-6) ||
+        (spec.max_aspect && aspect > spec.max_aspect + 1e-6)) {
+      problems.push(
+        `${spec.label}宽高比需在 ${(spec.min_aspect || 0).toFixed(2)}~${(spec.max_aspect || 0).toFixed(2)} 之间，当前 ${aspect.toFixed(2)}`
+      );
+    }
+  }
   // 公众号长文允许跨平台留下的多余图片进正文，不算封面错误。
   if (meta.key === "wechat_mp" && spec.key === "long_article") {
     return problems.filter((item) => !noisy(item));

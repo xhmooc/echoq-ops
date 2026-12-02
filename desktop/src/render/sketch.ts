@@ -13,6 +13,7 @@
 import { escapeHtml } from "../core/contentText";
 import { buildMotionScript } from "./motion-scripts";
 import type { CardPage } from "./templates";
+import { renderMediaDocument } from "./media";
 
 const esc = (value: unknown): string => escapeHtml(value === null || value === undefined ? "" : String(value));
 
@@ -472,7 +473,7 @@ font-size:24px;letter-spacing:.14em;color:${style.ink};opacity:.55}
 /* --------------------------------------------------------------- 页面组装 */
 
 function sketchPanelBody(page: CardPage, style: SketchStyleInfo, seed: number, wide = false): string {
-  const kicker = `<div class="sk-kicker">ECHOQ · ${esc(style.tagline.toUpperCase())}</div><div class="sk-rule"></div>`;
+  const kicker = `<div class="sk-kicker">${esc(style.tagline.toUpperCase())}</div><div class="sk-rule"></div>`;
   const foot = `<div class="sk-foot"><span>${esc(style.tagline)} / 手绘插画</span><span>构图 #${seed % 100000}</span></div>`;
   if (page.kind === "cover") {
     /* 公众号 460 高宽幅：标题上限压到 46px，防止面板内容溢出画布（版式自检拦截） */
@@ -493,7 +494,8 @@ function sketchPanelBody(page: CardPage, style: SketchStyleInfo, seed: number, w
   const items = page.items
     .map((item, offset) => {
       const text = item.icon ? `${item.icon} ${item.text}` : item.text;
-      return `<div class="sk-item"><b class="sk-no">${String(offset + 1).padStart(2, "0")}</b><p>${esc(text)}</p></div>`;
+      const showNo = page.numbered === true;
+      return `<div class="sk-item"><b class="sk-no">${showNo ? String(offset + 1).padStart(2, "0") : "·"}</b><p>${esc(text)}</p></div>`;
     })
     .join("");
   return `${kicker}<div class="sk-sec">${esc(heading)}<small>SECTION ${String(Math.max(1, page.index - 1)).padStart(2, "0")}</small></div>` +
@@ -536,40 +538,11 @@ export function renderSketchDocument(
   motion = false,
   motionDuration = 6,
   motionTemplate = "fade-seq",
-  artOnly = false
+  _artOnly = false
 ): string {
-  const style = sketchStyleInfo(styleKey);
-  const wide = width > height;
-  const bottomAnchor = Math.max(Math.round(height * 0.056), safe.bottom);
-  // 面板内容预估高（kicker/标题/条目/落款 + 内边距），插画只按面板上沿以上构图
-  const panelEstimate = page.kind === "content" ? 800 : page.kind === "ending" ? 620 : 580;
-  const artH = wide ? height : Math.max(320, height - bottomAnchor - panelEstimate);
-  const drawJs = SKETCH_DRAW[style.key] || SKETCH_DRAW[DEFAULT_SKETCH_STYLE];
-  const payload = {
-    paper: style.paper,
-    ink: style.ink,
-    accent: style.accent,
-    aw: wide ? Math.round(width * 0.44) : width,
-    artH,
-  };
-  const script = `
-(function(){
-  var cv=document.getElementById("sk-cv");
-  if(!cv)return;
-  var ctx=cv.getContext("2d");
-  ${COMMON_JS}
-  ${drawJs}
-  var P=${JSON.stringify(payload)};
-  try{draw(ctx,cv.width,cv.height,${seed >>> 0},P,${wide ? "true" : "false"});}catch(e){}
-})();`;
-  return `<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"/>
-<title>${esc(page.title)} · ${esc(style.key)}</title>
-<style>${sketchCss(style, width, height, wide, safe)}${motion ? SK_MOTION_CSS(style.accent) : ""}${artOnly ? ".sk-panel{display:none!important}" : ""}</style></head>
-<body><main class="page sk ${style.key}">
-<canvas id="sk-cv" width="${width}" height="${height}"></canvas>
-<div class="sk-panel">${sketchPanelBody(page, style, seed, wide)}</div>
-<script>${script}</script>
-${motion ? SK_MOTION_BAR : ""}
-</main>${motion ? `<script>${SK_MOTION_SCRIPT(motionDuration, motionTemplate)}</script>` : ""}</body></html>`;
+  // 新规范：手绘系列全部替换为「媒材风格 × 自适应排版」；seed 作为种子偏移，
+  // 保持（草稿, variant）逐像素可复现、variant +1 换一张的契约。
+  return renderMediaDocument(page, styleKey, width, height, safe, motion, motionDuration, motionTemplate, {
+    seedShift: seed >>> 0,
+  });
 }

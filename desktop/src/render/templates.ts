@@ -6,6 +6,7 @@
  * 1080×1440 竖版设计，公众号封面额外提供 1080×460 宽幅版式。
  */
 import { escapeHtml } from "../core/contentText";
+import { renderMediaDocument, renderMediaArtwork, mediaChunkItems } from "./media";
 import { buildMotionScript } from "./motion-scripts";
 
 const esc = (value: unknown): string => escapeHtml(asText(value));
@@ -73,6 +74,8 @@ export interface CardPage {
   items: CardItem[];
   toc: Array<{ label: string; page: number }>;
   tags: string[];
+  /** 正文本身是否带序号（有序列表/第几步）；没有就不自动编号。 */
+  numbered?: boolean;
 }
 
 export interface PageBuildOptions {
@@ -374,6 +377,7 @@ export interface ParsedContent {
   lead: string;
   sections: CardSection[];
   outro: string;
+  numbered: boolean;
 }
 
 export function parseContent(draft: Record<string, unknown>): ParsedContent {
@@ -384,6 +388,7 @@ export function parseContent(draft: Record<string, unknown>): ParsedContent {
   let outro = "";
   const sections: CardSection[] = [];
   const loose: CardItem[] = [];
+  let numbered = false;
 
   const pushItem = (item: CardItem): void => {
     if (!item.text) return;
@@ -412,7 +417,9 @@ export function parseContent(draft: Record<string, unknown>): ParsedContent {
     }
     if (isBulletLine(line)) {
       const icon = leadingIcon(line);
-      const text = cleanInline(line.slice(icon.length).replace(/^(?:\d{1,2}[.、)）]|[-*·•—])\s*/, ""));
+      const body = line.slice(icon.length);
+      if (/^(?:\d{1,2}[.、)）]|[（(]\d{1,2}[)）]|第[一二三四五六七八九十]+[步点条])/.test(body.trim())) numbered = true;
+      const text = cleanInline(body.replace(/^(?:\d{1,2}[.、)）]|[-*·•—])\s*/, ""));
       for (const part of splitLongText(text)) pushItem({ icon, text: part });
       continue;
     }
@@ -447,7 +454,7 @@ export function parseContent(draft: Record<string, unknown>): ParsedContent {
   const trimmed = sections
     .map((section) => ({ ...section, items: section.items.slice(0, 16) }))
     .filter((section) => section.heading || section.items.length);
-  return { lead, sections: trimmed.slice(0, 10), outro };
+  return { lead, sections: trimmed.slice(0, 10), outro, numbered };
 }
 
 /* --------------------------------------------------------------- 分页 */
@@ -511,11 +518,13 @@ export function buildCardPages(draft: Record<string, unknown>, options: PageBuil
   ];
 
   for (const section of sections) {
-    const groups = chunkItems(section.items, capacity);
+    // 新规范：分页按内容体积自适应（字多字少自动调整每页条数），不再按版式写死容量
+    const groups = mediaChunkItems(section.items);
     groups.forEach((items, groupIndex) => {
       if (!items.length) return;
       let heading = section.heading || (sections.length === 1 ? "重点" : "");
-      if (groupIndex > 0) heading = heading ? `${heading}（续）` : "接着看";
+      // 续页不再拼「（续）」：没有小标题就留白，避免出现「正文（续）」。
+      if (groupIndex > 0) heading = "";
       pages.push({
         kind: "content",
         index: pages.length + 1,
@@ -527,18 +536,19 @@ export function buildCardPages(draft: Record<string, unknown>, options: PageBuil
         items,
         toc: [],
         tags: draftTags(draft),
+        numbered: parsed.numbered,
       });
     });
   }
 
-  const outro = parsed.outro || "先存着，用得上时翻出来";
-  const cta = parsed.outro ? "换个场景，你会怎么处理？" : "";
+  const outro = parsed.outro || "";
   pages.push({
     kind: "ending",
     index: pages.length + 1,
     total: 1,
     title: "先存着，用得上时翻出来",
-    subtitle: cta ? `${shorten(outro, 60)}\n${cta}` : shorten(outro, 60),
+    // 新规范：尾页只保留一个收尾问句，不再拼接固定 cta 造成重复
+    subtitle: shorten(outro || `换个场景，${title}你怎么看？`, 60),
     section: "",
     sectionIcon: "",
     items: [],
@@ -814,26 +824,17 @@ function endingBody(page: CardPage, ctx: CardPageContext): string {
 }
 
 export function renderCardDocument(page: CardPage, ctx: CardPageContext): string {
-  const styleKey = normalizeCardStyle(ctx.style);
-  const wide = ctx.width > ctx.height * 1.5;
-  const body = wide || page.kind === "cover" ? coverBody(page, ctx, wide) : page.kind === "content" ? contentBody(page, ctx) : endingBody(page, ctx);
-  const tape = styleKey === "memo" && page.kind === "cover" && !wide ? '<div class="tape"></div>' : "";
-  const ghost = styleKey === "ink" && page.kind !== "cover" ? `<div class="ghost">${String(page.index).padStart(2, "0")}</div>` : "";
-  const motion = ctx.motion ? " motion" : "";
-  return `<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"/>
-<title>${esc(page.title)}</title>
-<style>${BASE_CSS}${ctx.motion ? MOTION_CSS : ""}</style></head>
-<body>
-<main class="page ${styleKey} ${page.kind} layout-${normalizeLayout(ctx.layout)}${wide ? " wide" : ""}${motion}" style="${pageVars(ctx)}">
-${tape}${ghost}
-${wide ? topLine(ctx.brand, true) : topLine(ctx.brand)}
-${body}
-${footLine(page, ctx.brand)}
-${ctx.motion ? MOTION_BAR : ""}
-</main>
-${ctx.motion ? `<script>${MOTION_SCRIPT(ctx.motionDuration ?? 6, ctx.motionTemplate)}</script>` : ""}
-</body></html>`;
+  // 新规范：旧纸感/墨色模板替换为「媒材风格 × 自适应排版」（media.ts）
+  return renderMediaDocument(
+    page,
+    String(ctx.style || "paper"),
+    ctx.width,
+    ctx.height,
+    { top: 0, bottom: 0 },
+    Boolean(ctx.motion),
+    ctx.motionDuration ?? 6,
+    ctx.motionTemplate || "fade-seq"
+  );
 }
 
 /* ------------------------------------------------------------- 动效契约（M3 同构） */
@@ -866,14 +867,14 @@ const ART_PALETTES: Record<string, { paper: string; ink: string; soft: string; a
   "art-chalk": { paper: "#22352C", ink: "#F4F1E4", soft: "rgba(244,241,228,.66)", accent: "#F2D06B", second: "#E98D8D", third: "#9FD6C0" },
   "art-blueprint": { paper: "#1B4F8A", ink: "#F2F6F2", soft: "rgba(242,246,242,.7)", accent: "#BFE0F2", second: "#8FC3E8", third: "#D8ECF7" },
   "art-engrave": { paper: "#F3EDE0", ink: "#2C2620", soft: "rgba(44,38,32,.64)", accent: "#8A6A45", second: "#4B3B2C", third: "#A78A67" },
-  "art-watercolor": { paper: "#FBF7EE", ink: "#4A4A46", soft: "rgba(74,74,70,.6)", accent: "#E9A23B", second: "#7FA8C9", third: "#C0705F" },
+  "art-watercolor": { paper: "#FBF7EE", ink: "#2E2B28", soft: "rgba(46,43,40,.6)", accent: "#4E7FA6", second: "#E9A23B", third: "#C0705F" },
 };
 
 export const ART_STYLES = [
   { key: "art-chalk", name: "黑板粉笔", group: "插画风格" },
   { key: "art-blueprint", name: "蓝图制图", group: "插画风格" },
   { key: "art-engrave", name: "单线雕刻", group: "插画风格" },
-  { key: "art-watercolor", name: "铅笔水彩", group: "插画风格" },
+  { key: "art-watercolor", name: "水彩笔", group: "插画风格" },
 ];
 
 export const DEFAULT_ART_STYLE = "art-chalk";
@@ -1032,70 +1033,12 @@ function artworkMotif(style: string, seed: number, width: number, height: number
 }
 
 export function renderArtworkDocument(draft: Record<string, unknown>, ctx: ArtworkContext): string {
-  const style = isArtStyle(ctx.style) ? ctx.style : DEFAULT_ART_STYLE;
-  const palette = ART_PALETTES[style];
-  const title = cleanInline(draft.title) || "未命名笔记";
-  const firstLine = String(draft.desc || "")
-    .split(/\r?\n/)
-    .map((line) => cleanInline(line))
-    .find((line) => line && !/^\s*#/.test(line)) || "";
-  const subtitle = shorten(cleanInline(draft.angle) || firstLine, ctx.scope === "wide" ? 20 : 26);
-  const seed = stableHash(`${title}|${style}|${String(draft.id || "")}|${ctx.variant || 0}`);
-  const rand = seeded(seed);
-  const KICKERS: Record<string, string> = {
-    "art-chalk": "CHALK TALK / 黑板报",
-    "art-blueprint": "DRAWING / FIG.01",
-    "art-engrave": "ONE LINE / 一笔",
-    "art-watercolor": "SKETCH / 手绘",
-  };
-  const kicker = KICKERS[style] || "FIGURE";
-  const wide = ctx.scope === "wide";
-  const inline = ctx.scope === "inline";
-  const copyWidth = wide ? 440 : inline ? 420 : 900;
-  const titleSize = fitFont(title, wide ? 54 : inline ? 46 : 92, copyWidth, wide ? 3 : inline ? 2 : 3, wide ? 30 : 30);
-  const subtitleSize = wide ? 22 : inline ? 22 : 27;
-
-  const copy = `<div class="copy">
-  <span class="kicker">${esc(kicker)}</span>
-  <h1 style="font-size:${titleSize}px">${esc(title)}</h1>
-  ${subtitle ? `<p class="sub" style="font-size:${subtitleSize}px">${esc(subtitle)}</p>` : ""}
-</div>`;
-  const brand = `<span class="brand">${esc(ctx.brand.brand)} · ${esc(ctx.brand.column)}</span>`;
-  const bg = artworkBackground(style, ctx.width, ctx.height, rand);
-  const figure = artworkMotif(style, seed, ctx.width, ctx.height);
-  const scopeClass = inline ? "inline" : wide ? "wide" : "portrait";
-  const vars = `--paper:${palette.paper};--ink:${palette.ink};--soft:${palette.soft};--accent:${palette.accent};--second:${palette.second};--third:${palette.third}`;
-
-  return `<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"/>
-<title>${esc(title)}</title>
-<style>
-*{box-sizing:border-box;margin:0;padding:0}
-html,body{width:100%;height:100%;overflow:hidden;background:var(--paper)}
-.art{position:relative;width:100%;height:100%;overflow:hidden;background:var(--paper);color:var(--ink);
-font-family:'Microsoft YaHei','PingFang SC','Hiragino Sans GB',sans-serif;word-break:break-word;overflow-wrap:anywhere}
-.art .bg{position:absolute;inset:0;width:100%;height:100%;display:block}
-.copy{position:absolute;z-index:3}
-.kicker{display:inline-block;font-size:19px;letter-spacing:.3em;color:var(--accent);font-weight:700;margin-bottom:16px}
-h1{line-height:1.22;font-weight:800;letter-spacing:.01em;color:var(--ink)}
-.sub{margin-top:14px;line-height:1.6;color:var(--soft)}
-.brand{position:absolute;z-index:3;font-size:17px;letter-spacing:.2em;color:var(--soft)}
-.art.inline .copy{left:64px;top:74px;width:420px}
-.art.inline .brand{left:64px;bottom:52px}
-.art.inline .fig{position:absolute;right:-24px;bottom:-40px;width:640px;height:640px}
-.art.portrait .copy{left:84px;right:84px;bottom:120px}
-.art.portrait .brand{left:84px;top:64px}
-.art.portrait .fig{position:absolute;left:50%;top:90px;width:760px;height:760px;margin-left:-380px}
-.art.wide .copy{left:64px;top:54px;width:440px}
-.art.wide .brand{left:64px;bottom:44px}
-.art.wide .fig{position:absolute;right:10px;top:-24px;width:560px;height:560px}
-</style></head>
-<body>
-<main class="art ${style} ${scopeClass}" style="${vars}">
-<svg class="bg" viewBox="0 0 ${ctx.width} ${ctx.height}" preserveAspectRatio="none">${bg}</svg>
-<svg class="fig" viewBox="0 0 ${ctx.width} ${ctx.height}" aria-hidden="true">${figure}</svg>
-${copy}
-${brand}
-</main>
-</body></html>`;
+  // 新规范：art-* 正文插画全部改造到新插画语言（种子场景，variant 换构图）
+  return renderMediaArtwork(
+    isArtStyle(ctx.style) ? String(ctx.style) : DEFAULT_ART_STYLE,
+    ctx.width,
+    ctx.height,
+    ctx.variant ?? 0,
+    `${cleanInline(draft.title) || "art"}|${String(draft.id || "")}`
+  );
 }

@@ -8,17 +8,20 @@
  *
  * 已实现：
  * - checkSession：打开创作者中心，登录墙判定 + 读取昵称/抖音号/头像；
- * - publish：视频 / 图文上传、文案填写、可见范围、提交并尽量取回作品 ID。
+ * - publish：视频 / 图文上传、文案填写、可见范围、提交并尽量取回作品 ID；
+ * - fetchPublished：作品管理页滚动加载 + HTML 解析，回读已发布作品与互动数据。
  *
  * 受限：
  * - 视频时长校验依赖 ffprobe/OpenCV，Node 侧未引入，只校验格式与大小；
- * - 作品回读（fetchPublished）暂未迁移，需要时再按创作者列表接口补齐。
+ * - 作品列表依赖页面 DOM，平台改版时返回 platform 失败，需要人工回归选择器。
  */
 import fs from "node:fs";
 import path from "node:path";
 import { app, BrowserWindow, session as electronSession } from "electron";
-import { DATA_DIR } from "../../core/config";
+import { ASSETS_DIR, DATA_DIR, UPLOAD_DIR } from "../../core/config";
 import { log } from "../../core/log";
+import { captureWindowEvidence } from "../../services/evidence";
+import { parseAwemePayload, parsePublishedHtml, type DouyinPublishedItem } from "./published";
 
 export type DouyinFailureKind = "auth" | "rate" | "content" | "platform" | "network";
 
@@ -40,6 +43,7 @@ export const DOUYIN_UA =
 export const CREATOR_HOME = "https://creator.douyin.com/";
 export const CREATOR_MICRO_HOME = "https://creator.douyin.com/creator-micro/home";
 export const CREATOR_UPLOAD = "https://creator.douyin.com/creator-micro/content/upload";
+export const CREATOR_MANAGE = "https://creator.douyin.com/creator-micro/content/manage";
 
 /** 抖音把这些 Cookie 视为有效登录态；页面跳转仍以创作者中心为准。 */
 export const DOUYIN_AUTH_COOKIES = new Set([
@@ -49,7 +53,8 @@ export const DOUYIN_AUTH_COOKIES = new Set([
   "uid_tt",
 ]);
 
-const VIDEO_MAX_BYTES = 4 * 1024 * 1024 * 1024;
+// 平台允许 4GB，但桌面端上传接口限制为 128MB；这里按实际能力声明，避免误导。
+const VIDEO_MAX_BYTES = 128 * 1024 * 1024;
 const IMAGE_MAX_BYTES = 20 * 1024 * 1024;
 const VIDEO_SUFFIXES = new Set([".mp4", ".mov", ".webm", ".avi", ".mkv", ".flv", ".wmv", ".m4v"]);
 const IMAGE_SUFFIXES = new Set([".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp"]);
@@ -105,6 +110,7 @@ const EDITOR_READY_SCRIPT = `(() => Boolean(document.querySelector(
 const LATEST_ID_SCRIPT = `(async () => {
   const urls = [
     'https://creator.douyin.com/web/api/media/aweme/post/?status=0&count=10&cursor=0&aid=2906',
+    'https://creator.douyin.com/web/api/media/aweme/post/?status=1&count=10&cursor=0&aid=2906',
     'https://creator.douyin.com/web/api/media/aweme/list/?status=0&count=10&cursor=0&aid=2906',
     'https://creator.douyin.com/web/api/creator/item/list/?status=0&count=10&cursor=0&aid=2906'
   ];
@@ -122,6 +128,8 @@ const LATEST_ID_SCRIPT = `(async () => {
     }
     return [];
   };
+  let best = '';
+  let bestTime = 0;
   for (const url of urls) {
     try {
       const response = await fetch(url, { credentials: 'include', headers: { accept: 'application/json' } });
@@ -130,13 +138,17 @@ const LATEST_ID_SCRIPT = `(async () => {
       for (const item of pickList(payload)) {
         if (!item || typeof item !== 'object') continue;
         const id = String(item.aweme_id || item.awemeId || item.item_id || item.itemId || '');
-        if (/^\\d+$/.test(id)) return id;
+        const time = Number(item.create_time || item.createTime || item.publish_time || 0);
+        if (/^\\d+$/.test(id) && time >= bestTime) {
+          best = id;
+          bestTime = time;
+        }
       }
     } catch (error) {
       /* 继续尝试下一个接口 */
     }
   }
-  return '';
+  return best;
 })()`;
 
 const SUBMIT_SCRIPT = `(() => {
@@ -189,6 +201,8 @@ export interface DouyinCheckResult {
   user_id?: string;
   avatar?: string;
   message?: string;
+  /** true 表示检查尚未结束（超预算返回），调用方不应据此判定账号失效 */
+  checking?: boolean;
 }
 
 export interface DouyinPublishPayload {
@@ -399,7 +413,7 @@ export async function sessionCookieHeader(ses: DouyinElectronSession): Promise<s
   return items.map((item) => `${item.name}=${item.value}`).join("; ");
 }
 
-async function injectCookies(ses: DouyinElectronSession, session: Record<string, unknown> | string): Promise<void> {
+export async function injectCookies(ses: DouyinElectronSession, session: Record<string, unknown> | string): Promise<void> {
   const seeds = cookiesFromSession(session);
   if (!seeds.length) {
     throw new DouyinFailure("auth", "抖音登录态为空，请重新扫码登录");
@@ -794,7 +808,11 @@ async function startNetworkCapture(dbg: CdpDebugger): Promise<NetworkCapture> {
   };
   dbg.on("message", handler);
   try {
-    await dbg.sendCommand("Network.enable");
+    // Network.enable 偶发挂起不返回；限时降级，捕获失败不影响发布（作品 ID 走接口兜底）。
+    await Promise.race([
+      dbg.sendCommand("Network.enable"),
+      new Promise((resolve) => setTimeout(resolve, 15_000)),
+    ]);
   } catch {
     /* 捕获失败不影响发布，作品 ID 会走接口兜底 */
   }
@@ -837,11 +855,22 @@ function userInfoFromPayload(payload: unknown): DouyinUserInfo {
   };
 }
 
-export async function readDouyinUserInfo(win: BrowserWindow): Promise<DouyinUserInfo> {
+/**
+ * 读账号信息。executeJavaScript 本身没有超时，渲染进程卡住时会把整个检查拖到
+ * 分钟级；这里强制 6 秒上限，拿不到就当作“无法确认”。
+ */
+export async function readDouyinUserInfo(
+  win: BrowserWindow,
+  timeoutMs = 6_000
+): Promise<DouyinUserInfo> {
   const empty: DouyinUserInfo = { nickname: "", userId: "", platformId: "", avatar: "" };
   if (!win || win.isDestroyed()) return empty;
   try {
-    const payload = await execPage<unknown>(win, USER_INFO_SCRIPT);
+    const payload = await withTimeout(
+      execPage<unknown>(win, USER_INFO_SCRIPT),
+      timeoutMs,
+      "抖音账号信息读取超时"
+    );
     return userInfoFromPayload(payload);
   } catch {
     return empty;
@@ -860,6 +889,21 @@ function withinDataDir(file: string): boolean {
   const base = path.resolve(DATA_DIR);
   const target = path.resolve(file);
   return target === base || target.startsWith(base + path.sep);
+}
+
+/** 把前端返回的 /assets、/uploads 路径映射成本地文件（与小红书/B站解析语义一致）。 */
+function resolveLocalAsset(src: string): string {
+  const value = String(src || "").trim();
+  const clean = value.split("?")[0].split("#")[0];
+  if (!clean || /^(https?:)?\/\//.test(value) || value.startsWith("data:")) return value;
+  if (fs.existsSync(clean)) return clean;
+  const name = path.basename(clean);
+  if (clean.startsWith("/uploads/")) return path.join(UPLOAD_DIR, name);
+  if (clean.startsWith("/assets/")) {
+    const parts = clean.replace(/^\/+/, "").split("/");
+    return parts.length >= 3 ? path.join(ASSETS_DIR, ...parts.slice(1)) : clean;
+  }
+  return clean;
 }
 
 function checkMediaFile(
@@ -886,7 +930,9 @@ function checkMediaFile(
       return;
     }
     if (stat.size > maxBytes) {
-      problems.push(label === "视频" ? "抖音视频不能超过 4GB" : "抖音单张图片不能超过 20MB");
+      problems.push(
+        label === "视频" ? "抖音视频不能超过 128MB（桌面端上传上限）" : "抖音单张图片不能超过 20MB"
+      );
     }
   } catch {
     problems.push(`抖音${label}文件不存在`);
@@ -900,9 +946,10 @@ function validatePayload(
   const title = String(payload.title || "").trim();
   const caption = captionOf(payload);
   const images = (Array.isArray(payload.images) ? payload.images : [])
+    .map((item) => resolveLocalAsset(item))
     .map((item) => String(item || "").trim())
     .filter(Boolean);
-  const video = String(payload.video || "").trim();
+  const video = resolveLocalAsset(String(payload.video || "").trim());
   const contentType = String(payload.content_type || "").trim();
   const isImage =
     contentType === "image_text" ||
@@ -1010,11 +1057,227 @@ export async function deletePublished(
   }
 }
 
+// ---------------------------------------------------------------- 作品回读
+
+const MANAGE_HTML_SCRIPT = "(() => (document.documentElement && document.documentElement.outerHTML) || '')()";
+
+const MANAGE_SCROLL_SCRIPT = `(() => {
+  window.scrollTo(0, document.body.scrollHeight);
+  return { height: document.body.scrollHeight };
+})()`;
+
+/** 作品列表接口是页面自带请求，可能带签名；失败时静默忽略，由 DOM 解析兜底。 */
+function manageApiScript(count: number): string {
+  return `(async () => {
+    const urls = [
+      'https://creator.douyin.com/web/api/media/aweme/post/?status=0&count=${count}&cursor=0&aid=2906',
+      'https://creator.douyin.com/web/api/media/aweme/post/?status=1&count=${count}&cursor=0&aid=2906',
+      'https://creator.douyin.com/web/api/media/aweme/list/?status=0&count=${count}&cursor=0&aid=2906',
+      'https://creator.douyin.com/web/api/creator/item/list/?status=0&count=${count}&cursor=0&aid=2906'
+    ];
+    const payloads = [];
+    for (const url of urls) {
+      try {
+        const response = await fetch(url, { credentials: 'include', headers: { accept: 'application/json' } });
+        if (!response.ok) continue;
+        const payload = await response.json();
+        if (payload && typeof payload === 'object') payloads.push(payload);
+      } catch (error) {
+        /* 接口失败不影响 DOM 解析 */
+      }
+    }
+    return payloads;
+  })()`;
+}
+
+export interface DouyinFetchOptions {
+  /** 兼容统一同步接口；抖音按「一次性滚动加载」返回，不支持翻页游标。 */
+  cursor?: number;
+  /** 最多回读多少条，默认 50。 */
+  limit?: number;
+  proxy?: string;
+}
+
+export interface DouyinFetchResult {
+  ok: boolean;
+  message: string;
+  items: DouyinPublishedItem[];
+  next_cursor: number | null;
+  kind?: DouyinFailureKind;
+  state?: Record<string, unknown>;
+}
+
+/**
+ * 回读创作者中心作品管理页。
+ *
+ * 真实抓取需要登录态：打开隐藏窗口写入 Cookie → 进入作品管理页 → 滚动加载 →
+ * 解析 HTML。DOM 识别不到作品且页面没有「暂无作品」提示时返回 platform 失败，
+ * 不会把改版伪装成空列表。
+ */
+export async function fetchPublished(
+  session: Record<string, unknown>,
+  options: DouyinFetchOptions = {}
+): Promise<DouyinFetchResult> {
+  const target = Math.max(1, Math.min(100, Math.trunc(Number(options.limit) || 50)));
+  const partition = newDouyinPartition("published");
+  let win: BrowserWindow | null = null;
+  try {
+    const ses = await prepareDouyinSession(partition, options.proxy || "");
+    await injectCookies(ses, session);
+    win = createDouyinWindow(partition, false, "抖音 · 作品回读");
+    try {
+      await loadDouyinPage(win, CREATOR_HOME, 60_000);
+    } catch (error) {
+      throw new DouyinFailure("network", "抖音作品管理页打开失败，请检查网络或稍后重试", errorText(error));
+    }
+    await sleep(1500);
+    if (await isLoginWall(win)) {
+      throw new DouyinFailure("auth", "抖音登录态已失效，请重新扫码登录");
+    }
+    try {
+      await loadDouyinPage(win, CREATOR_MANAGE, 60_000);
+    } catch (error) {
+      throw new DouyinFailure("network", "抖音作品管理页打开失败，请检查网络或稍后重试", errorText(error));
+    }
+    await sleep(2500);
+    // 深链偶尔落到「页面暂时无法打开」，刷新一次即可恢复。
+    if (/页面暂时无法打开/.test(await readPageText(win))) {
+      win.webContents.reload();
+      await sleep(3000);
+    }
+    if (await isLoginWall(win)) {
+      throw new DouyinFailure("auth", "抖音登录态已失效，请重新扫码登录");
+    }
+
+    const collected = new Map<string, DouyinPublishedItem>();
+    const absorb = (items: DouyinPublishedItem[]): void => {
+      for (const item of items) {
+        if (!item.remote_note_id) continue;
+        const existing = collected.get(item.remote_note_id);
+        if (!existing) {
+          collected.set(item.remote_note_id, item);
+          continue;
+        }
+        if (!existing.title && item.title) existing.title = item.title;
+        if (!existing.cover && item.cover) existing.cover = item.cover;
+        if (!existing.visibility && item.visibility) existing.visibility = item.visibility;
+        if (!existing.published_at && item.published_at) existing.published_at = item.published_at;
+        for (const key of ["views", "likes", "comments", "collects", "shares"] as const) {
+          if (existing[key] === null && item[key] !== null) existing[key] = item[key];
+        }
+      }
+    };
+
+    // 页面自带接口能直接给全量字段；拿不到时 DOM 解析兜底。
+    const payloads = await execPage<unknown[]>(win, manageApiScript(target)).catch(() => []);
+    for (const payload of Array.isArray(payloads) ? payloads : []) {
+      absorb(parseAwemePayload(payload));
+    }
+
+    let lastFailure = "";
+    let lastEmpty = false;
+    let previous = -1;
+    for (let round = 0; round < 15 && collected.size < target; round += 1) {
+      const html = await execPage<string>(win, MANAGE_HTML_SCRIPT).catch(() => "");
+      const parsed = parsePublishedHtml(html);
+      if (parsed.ok) {
+        lastFailure = "";
+        lastEmpty = parsed.kind === "empty" || parsed.items.length === 0;
+        absorb(parsed.items);
+      } else {
+        lastFailure = parsed.message;
+        lastEmpty = false;
+      }
+      if (collected.size >= target) break;
+      if (lastEmpty && round >= 1) break;
+      const before = collected.size;
+      await execPage<{ height: number }>(win, MANAGE_SCROLL_SCRIPT).catch(() => null);
+      await sleep(1200);
+      if (collected.size === before && before === previous && round >= 6) break;
+      previous = before;
+    }
+
+    if (!collected.size) {
+      if (lastFailure) {
+        throw new DouyinFailure("platform", lastFailure);
+      }
+      if (!lastEmpty) {
+        throw new DouyinFailure(
+          "platform",
+          "抖音作品列表结构无法识别，平台可能已改版（选择器失配）"
+        );
+      }
+    }
+
+    const items = Array.from(collected.values())
+      .sort((left, right) => right.published_at - left.published_at)
+      .slice(0, target);
+    const header = await sessionCookieHeader(ses).catch(() => "");
+    return {
+      ok: true,
+      message: items.length ? `已读取 ${items.length} 条抖音作品` : "抖音账号暂无已发布作品",
+      items,
+      next_cursor: null,
+      state: header ? { ...session, cookie_header: header } : undefined,
+    };
+  } catch (error) {
+    const failure =
+      error instanceof DouyinFailure
+        ? error
+        : new DouyinFailure(
+            classifyFailure(errorText(error)),
+            "抖音作品回读失败，请稍后重试（详见日志）"
+          );
+    log.warn(`抖音作品回读失败[${failure.kind}]: ${failure.message}${failure.detail ? ` / ${failure.detail}` : ""}`);
+    return {
+      ok: false,
+      message: failure.message,
+      items: [],
+      next_cursor: null,
+      kind: failure.kind,
+    };
+  } finally {
+    destroyWindow(win);
+    await cleanupPartition(partition);
+  }
+}
+
 // ---------------------------------------------------------------- 登录检查
+
+/** 前端 45 秒放弃；这里把总预算压到 30 秒，慢网络下返回「检查中」而不是干等。 */
+const DOUYIN_CHECK_BUDGET_MS = 30_000;
+const DOUYIN_CHECK_HOME_TIMEOUT_MS = 20_000;
+const DOUYIN_CHECK_MICRO_TIMEOUT_MS = 12_000;
 
 export async function checkSession(
   session: Record<string, unknown>,
   proxy = ""
+): Promise<DouyinCheckResult> {
+  // 检查本身可能因为页面加载/渲染卡住而超出预算，外层用竞速兜底；
+  // 超预算时立刻返回「检查中」，后台仍在收尾（窗口最终会自己销毁）。
+  const work = runCheck(session, proxy);
+  work.catch(() => {
+    /* 超时后仍在跑的检查失败不需要上报 */
+  });
+  return Promise.race([
+    work,
+    new Promise<DouyinCheckResult>((resolve) => {
+      const timer = setTimeout(() => {
+        resolve({
+          ok: false,
+          checking: true,
+          message:
+            "抖音登录检查超时（仍在后台进行），请稍后查看账号状态，不要重复点击",
+        });
+      }, DOUYIN_CHECK_BUDGET_MS);
+      timer.unref?.();
+    }),
+  ]);
+}
+
+async function runCheck(
+  session: Record<string, unknown>,
+  proxy: string
 ): Promise<DouyinCheckResult> {
   const partition = newDouyinPartition("check");
   let win: BrowserWindow | null = null;
@@ -1023,7 +1286,7 @@ export async function checkSession(
     await injectCookies(ses, session);
     win = createDouyinWindow(partition, false, "抖音 · 登录检查");
     try {
-      await loadDouyinPage(win, CREATOR_HOME, 60_000);
+      await loadDouyinPage(win, CREATOR_HOME, DOUYIN_CHECK_HOME_TIMEOUT_MS);
     } catch (error) {
       log.warn(`抖音登录检查打开创作者中心失败: ${errorText(error)}`);
       return { ok: false, message: "抖音创作者中心打开失败，请稍后重试" };
@@ -1034,7 +1297,7 @@ export async function checkSession(
     }
     if (!win.webContents.getURL().includes("creator-micro")) {
       try {
-        await loadDouyinPage(win, CREATOR_MICRO_HOME, 45_000);
+        await loadDouyinPage(win, CREATOR_MICRO_HOME, DOUYIN_CHECK_MICRO_TIMEOUT_MS);
         await sleep(1200);
       } catch {
         /* 跳转失败交给下面的登录墙判定 */
@@ -1103,14 +1366,18 @@ export async function publish(
   let win: BrowserWindow | null = null;
   let capture: NetworkCapture | null = null;
   try {
-    const ses = await prepareDouyinSession(partition, proxy);
-    await injectCookies(ses, session);
+    const ses = await withTimeout(
+      prepareDouyinSession(partition, proxy),
+      60_000,
+      "抖音会话准备超时，请稍后重试"
+    );
+    await withTimeout(injectCookies(ses, session), 60_000, "抖音登录 Cookie 注入超时，请稍后重试");
     win = createDouyinWindow(partition, false, "抖音 · 发布");
     const dbg = attachDebugger(win);
-    capture = await startNetworkCapture(dbg);
+    log.info("抖音发布窗口已就绪，正在打开创作者中心");
 
     try {
-      await loadDouyinPage(win, CREATOR_UPLOAD, 60_000);
+      await loadDouyinPage(win, CREATOR_HOME, 60_000);
     } catch (error) {
       throw new DouyinFailure(
         "network",
@@ -1122,9 +1389,42 @@ export async function publish(
     if (await isLoginWall(win)) {
       throw new DouyinFailure("auth", "抖音登录态已失效，请重新扫码登录");
     }
-    if (!win.webContents.getURL().includes("creator-micro")) {
-      throw new DouyinFailure("auth", "抖音登录态已失效，请重新扫码登录");
+    // 直接深链 content/upload 会触发 passport 安全中间页（「页面暂时无法打开」）；
+    // 像真实用户一样从首页点发布入口进入发布页，从首页进入不触发。
+    const entryLabel = media.isImage ? "发布图文" : "发布视频";
+    let entered = false;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const text = await readPageText(win);
+      if (/页面暂时无法打开/.test(text)) {
+        log.info(`抖音页面加载失败，自动刷新重试（${attempt + 1}/3）`);
+        win.webContents.reload();
+        await sleep(5000);
+        continue;
+      }
+      const clicked =
+        (await clickByText(win, [entryLabel], true)) ||
+        (await clickByText(win, [entryLabel], false));
+      if (clicked) await sleep(2500);
+      if (win.webContents.getURL().includes("/content/upload")) {
+        entered = true;
+        break;
+      }
+      await sleep(1500);
     }
+    if (!entered) {
+      throw new DouyinFailure(
+        "platform",
+        "抖音发布入口未找到，平台页面可能已改版",
+        `${entryLabel} 入口点击后未进入发布页`
+      );
+    }
+    log.info("抖音发布页已打开，登录态正常");
+    // 页面就绪后再启用网络回执监听：空窗口上 CDP 命令会永久挂起。
+    capture = await withTimeout(
+      startNetworkCapture(dbg),
+      60_000,
+      "抖音发布回执监听启动超时，请稍后重试"
+    );
 
     if (media.isImage) {
       await prepareImageText(win, dbg, media.files, payload);
@@ -1132,6 +1432,7 @@ export async function publish(
       await prepareVideo(win, dbg, media.files[0], payload);
     }
     await selectVisibility(win, payload);
+    log.info("抖音发布内容已填写，正在提交");
     // 记录发布前的最近作品，超时兜底时只有出现新 ID 才认定成功，避免把旧作品当成本次结果。
     const baselineId = await latestAwemeId(win);
     const awemeId = await submit(win, capture.responses, baselineId);
@@ -1167,10 +1468,15 @@ export async function publish(
     if (failure.detail) {
       log.warn(`抖音发布失败[${failure.kind}]: ${failure.message} / ${failure.detail}`);
     }
+    // 窗口在 finally 里销毁，先把截图与 DOM 落盘再返回。
+    const evidence = await captureWindowEvidence(win, {
+      platform: "douyin",
+      error: failure.detail ? `${failure.message} / ${failure.detail}` : failure.message,
+    });
     return {
       ok: false,
       message: failure.message,
-      result: { stage: "publish" },
+      result: { stage: "publish", evidence },
       kind: failure.kind,
     };
   } finally {
@@ -1201,8 +1507,41 @@ async function fillCaption(win: BrowserWindow, payload: DouyinPublishPayload): P
   }
 }
 
-async function waitUpload(win: BrowserWindow, timeoutMs = 900_000): Promise<void> {
+/** 上传入口可能是异步渲染：注入前给有限重试，失败时留下页面输入元素证据。 */
+async function injectFiles(
+  win: BrowserWindow,
+  dbg: CdpDebugger,
+  selectors: string[],
+  files: string[]
+): Promise<void> {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    if (await setFileInputFiles(dbg, selectors, files)) {
+      if (attempt) log.info(`抖音上传入口等待 ${attempt * 2} 秒后就绪`);
+      return;
+    }
+    await sleep(2000);
+  }
+  const inputs = await execPage<string>(
+    win,
+    `(() => {
+      const list = Array.from(document.querySelectorAll('input')).map((i) => i.type + '|' + (i.accept || '') + '|' + (i.className || '')).join(' ; ');
+      const frames = Array.from(document.querySelectorAll('iframe')).map((f) => f.src || '(no-src)').join(' ; ');
+      const text = ((document.body && document.body.innerText) || '').slice(0, 200).replace(/\\s+/g, ' ');
+      const shadow = Array.from(document.querySelectorAll('*')).filter((e) => e.shadowRoot).length;
+      return 'url=' + location.href + ' | inputs=[' + (list || 'none') + '] | iframes=[' + (frames || 'none') + '] | shadowRoots=' + shadow + ' | text=' + text;
+    })()`
+  ).catch(() => "");
+  log.warn(`抖音上传入口诊断: ${inputs}`);
+  throw new DouyinFailure(
+    "platform",
+    "抖音发布页没有找到上传入口，平台页面可能已改版",
+    "input[type=file] 不存在"
+  );
+}
+
+async function waitUpload(win: BrowserWindow, timeoutMs = 300_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
+  let elapsed = 0;
   while (Date.now() < deadline) {
     const text = await readPageText(win);
     if (/上传失败|格式不支持|文件过大/.test(text)) {
@@ -1214,7 +1553,14 @@ async function waitUpload(win: BrowserWindow, timeoutMs = 900_000): Promise<void
     const uploading = text.includes("上传中") || text.includes("处理中");
     if (!uploading) {
       const ready = await execPage<boolean>(win, EDITOR_READY_SCRIPT).catch(() => false);
-      if (ready) return;
+      if (ready) {
+        if (elapsed) log.info(`抖音素材上传完成，耗时约 ${elapsed} 秒`);
+        return;
+      }
+    }
+    elapsed += 3;
+    if (elapsed % 30 === 0) {
+      log.info(`抖音等待素材上传/编辑器就绪…已 ${elapsed} 秒（上传中=${uploading}）`);
     }
     await sleep(3000);
   }
@@ -1231,14 +1577,7 @@ async function prepareVideo(
   file: string,
   payload: DouyinPublishPayload
 ): Promise<void> {
-  const ok = await setFileInputFiles(dbg, VIDEO_INPUT_SELECTORS, [file]);
-  if (!ok) {
-    throw new DouyinFailure(
-      "platform",
-      "抖音发布页没有找到上传入口，平台页面可能已改版",
-      "input[type=file] 不存在"
-    );
-  }
+  await injectFiles(win, dbg, VIDEO_INPUT_SELECTORS, [file]);
   // 抖音在上传完成后才渲染标题/正文。
   await waitUpload(win);
   await fillCaption(win, payload);
@@ -1255,14 +1594,8 @@ async function prepareImageText(
     (await clickByText(win, ["图文"], true)) ||
     (await clickByText(win, ["发布图文"], false));
   if (tab) await sleep(1000);
-  const ok = await setFileInputFiles(dbg, IMAGE_INPUT_SELECTORS, files);
-  if (!ok) {
-    throw new DouyinFailure(
-      "platform",
-      "抖音发布页没有找到上传入口，平台页面可能已改版",
-      "input[type=file] 不存在"
-    );
-  }
+  await injectFiles(win, dbg, IMAGE_INPUT_SELECTORS, files);
+  log.info(`抖音图文素材已注入上传（${files.length} 个文件）`);
   await waitUpload(win);
   await fillCaption(win, payload);
 }
@@ -1307,6 +1640,13 @@ function findAwemeId(payload: unknown, depth = 0): string {
   return "";
 }
 
+/** 发布成功后页面会跳到作品管理页，卡片链接里带 item_id；列表接口裸调用会被签名校验拒绝，DOM 提取最可靠。 */
+const DOM_ID_SCRIPT = `(() => {
+  const html = (document.body && document.body.innerHTML) || '';
+  const ids = Array.from(new Set((html.match(/item_id=(\\d{10,25})/g) || []).map((s) => s.replace('item_id=', ''))));
+  return ids[0] || '';
+})()`;
+
 async function resolveAwemeId(
   win: BrowserWindow,
   responses: Array<Record<string, unknown>>,
@@ -1314,6 +1654,10 @@ async function resolveAwemeId(
 ): Promise<string> {
   const fromResponse = findAwemeId(responses);
   if (fromResponse) return fromResponse;
+  if (win.webContents.getURL().includes("content/manage")) {
+    const fromDom = await execPage<string>(win, DOM_ID_SCRIPT).catch(() => "");
+    if (/^\d+$/.test(String(fromDom || "")) && fromDom !== baselineId) return fromDom;
+  }
   const latest = await latestAwemeId(win);
   return latest && latest !== baselineId ? latest : "";
 }

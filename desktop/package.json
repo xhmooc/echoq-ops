@@ -1,12 +1,14 @@
 {
   "name": "echoq-ops-desktop-next",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "private": true,
   "description": "应声运营桌面版（Node/TypeScript 主进程）",
   "author": "应声",
   "main": "dist/main/main.js",
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "test": "npm run build && node --test test/key.test.mjs test/rules.test.mjs test/wechat-publish.test.mjs test/schedule-templates.test.mjs test/card-batch.test.mjs test/media-title.test.mjs test/douyin-published.test.mjs",
+    "typecheck": "tsc --noEmit",
     "dev": "npm run build && electron .",
     "start": "electron .",
     "dist": "node scripts/ensure-ffmpeg.mjs && node scripts/gen-bgm.mjs && npm run build && electron-builder --win nsis portable",
@@ -32,6 +34,7 @@
     "files": [
       "dist/**",
       "public/**",
+      "assets/**",
       "package.json"
     ],
     "extraResources": [
@@ -40,7 +43,7 @@
         "to": "icon.ico"
       },
       {
-        "from": "../ops/web/static",
+        "from": "web",
         "to": "web"
       },
       {

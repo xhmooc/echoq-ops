@@ -338,8 +338,9 @@ async function runSigner(
 ): Promise<{ xs: string; xt: string; xs_common: string }> {
   const dir = coreJsDir();
   // 签名 payload 含完整 Cookie，始终走临时文件，绝不作为命令行参数暴露给进程列表。
+  // tier 必须随 payload 下传：sign.js 的 signTier 缺省走 0301，与门禁档位不一致会直接判签名不合格。
   const tempFile = path.join(os.tmpdir(), `xhs_sign_${randomUUID()}.json`);
-  fs.writeFileSync(tempFile, JSON.stringify(payload), "utf8");
+  fs.writeFileSync(tempFile, JSON.stringify({ ...payload, tier }), "utf8");
   try {
     const output = await runNode(
       path.join(dir, "sign.js"),
@@ -363,8 +364,14 @@ async function runSigner(
       const xs = String(result.xs || "");
       const x3 = String(result.x3 || "");
       const gate = TIER_GATE[tier];
-      if (!xs || !x3.startsWith(gate.prefix) || x3.length !== gate.length) {
-        throw new Error(`小红书签名未达到 ${tier} 档位要求`);
+      // 档位真伪由前缀保证；x3 体长随 a1 等可变字段波动（浏览器同理），
+      // 只做量级校验，不用固定长度卡死。
+      const bodyLen = x3.length - gate.prefix.length;
+      const expectedBody = gate.length - gate.prefix.length;
+      if (!xs || !x3.startsWith(gate.prefix) || Math.abs(bodyLen - expectedBody) > 32) {
+        throw new Error(
+          `小红书签名未达到 ${tier} 档位要求（x3=${x3.slice(0, 12)}… 长度 ${x3.length}，期望 ${gate.prefix}… ${gate.length}±32）`
+        );
       }
       return {
         xs,

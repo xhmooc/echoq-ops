@@ -9,7 +9,7 @@ import sys
 import time
 from pathlib import Path
 
-FILM = Path(r"d:\Projects\EchoQ-Ops\promo-video\film")
+FILM = Path(__file__).resolve().parent / "film"
 URL = (FILM / "index.html").as_uri()
 
 ap = argparse.ArgumentParser()
@@ -83,6 +83,7 @@ with sync_playwright() as p:
               "); return 'ok'; } catch(e) { return 'ERR: ' + e.message; } })()")
         r = page.evaluate(js)
         if r != "ok":
+            browser.close()
             sys.exit(f"seek 失败 @t={t}: {r}")
         # 同步驱动原型内部编排（真实交互：打字/翻牌/状态流转）
         active = None

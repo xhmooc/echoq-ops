@@ -185,8 +185,8 @@ def get_post_note_image_data(title, desc, postTime, post_loc, privacy_type, file
 
 def get_loc_data(keyword):
     return {
-        "latitude": 31.161327166987615,
-        "longitude": 121.45301809352632,
+        "latitude": 31.23,
+        "longitude": 121.47,
         "keyword": keyword,
         "page": 1,
         "size": 50,

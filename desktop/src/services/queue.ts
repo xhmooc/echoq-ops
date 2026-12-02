@@ -20,6 +20,7 @@ interface JobRow {
   result_state?: string;
   confirm_deadline?: number;
   submitted_at?: number;
+  publish_action?: string;
   created_at: number;
   updated_at: number;
 }
@@ -99,6 +100,7 @@ export function serializeJob(row: JobRow | undefined): Record<string, unknown> |
     blocked_reason: row.blocked_reason || "",
     blocked_at: Number(row.blocked_at || 0),
     submitted_at: Number(row.submitted_at || 0),
+    publish_action: row.publish_action || "",
     attempts: row.attempts,
     max_attempts: row.max_attempts,
     next_run_at: row.next_run_at,
@@ -207,21 +209,30 @@ function checkAccountPlatform(accountId: number, platform: string): void {
   }
 }
 
+/** 公众号发布动作：只有 wechat_mp 有意义，其它平台存空串。 */
+export function normalizeJobAction(platform: string, value: unknown): string {
+  if (platform !== "wechat_mp") return "";
+  return String(value ?? "").trim().toLowerCase() === "draft" ? "draft" : "publish";
+}
+
 function enqueueOne(
   draftId: number,
   accountId: number | null,
   scheduled: number,
   nextRun: number,
   stamp: number,
-  platform: string
+  platform: string,
+  action = ""
 ): { row: JobRow; existed: boolean; alreadyDone: boolean } {
   const maxAttempts = getIntSetting("job_max_attempts", 4);
   const reason = scheduled > stamp + 60 ? "已排期，等待到点" : "";
+  const publishAction = normalizeJobAction(platform, action);
   getDb()
     .prepare(
       "INSERT INTO jobs(draft_id, account_id, platform, status, attempts, max_attempts, " +
-        "next_run_at, scheduled_at, last_error, blocked_reason, blocked_at, created_at, updated_at) " +
-        "VALUES(?,?,?, 'pending', 0, ?, ?, ?, '', ?, ?, ?, ?) ON CONFLICT DO NOTHING"
+        "next_run_at, scheduled_at, last_error, blocked_reason, blocked_at, publish_action, " +
+        "created_at, updated_at) " +
+        "VALUES(?,?,?, 'pending', 0, ?, ?, ?, '', ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING"
     )
     .run(
       draftId,
@@ -232,6 +243,7 @@ function enqueueOne(
       scheduled,
       reason,
       reason ? stamp : 0,
+      publishAction,
       stamp,
       stamp
     );
@@ -243,14 +255,22 @@ function enqueueOne(
   if (!row) throw new Error("写入发布队列失败，请重试");
   if (row.status === "success") return { row, existed: true, alreadyDone: true };
   const existed = ["pending", "retry", "running", "pending_confirm"].includes(row.status);
+  // 发表动作变了不能沿用旧任务，否则会执行与用户选择不一致的动作。
+  if (existed && String(row.publish_action || "") !== publishAction) {
+    throw new Error(
+      row.status === "pending_confirm"
+        ? "该草稿有待确认的发表结果，请先确认已发布/未发布，再重新入队"
+        : "该草稿已有进行中的任务且发表动作不同，请先取消现有任务再重新入队"
+    );
+  }
   if (!existed) {
     getDb()
       .prepare(
         "UPDATE jobs SET status='pending', attempts=0, scheduled_at=?, next_run_at=?, " +
           "last_error='', blocked_reason='', blocked_at=0, result_state='normal', " +
-          "confirm_deadline=0, submitted_at=0, updated_at=? WHERE id=?"
+          "confirm_deadline=0, submitted_at=0, publish_action=?, updated_at=? WHERE id=?"
       )
-      .run(scheduled, nextRun, stamp, row.id);
+      .run(scheduled, nextRun, publishAction, stamp, row.id);
   }
   return { row, existed, alreadyDone: false };
 }
@@ -258,7 +278,8 @@ function enqueueOne(
 export function enqueue(
   draftId: number,
   accountId: number | null = null,
-  scheduledAt: unknown = 0
+  scheduledAt: unknown = 0,
+  action = ""
 ): Record<string, unknown> {
   const draft = getDraftRow(draftId);
   if (draft.status === "published") throw new Error("该草稿已发布");
@@ -278,7 +299,7 @@ export function enqueue(
   const stamp = now();
   const nextRun = scheduled ? Math.max(stamp, scheduled) : stamp;
   const result = getDb().transaction(() => {
-    const outcome = enqueueOne(draftId, accountId, scheduled, nextRun, stamp, platform);
+    const outcome = enqueueOne(draftId, accountId, scheduled, nextRun, stamp, platform, action);
     if (outcome.alreadyDone) throw new Error("该草稿已经发布成功，无需重复入队");
     execute(
       "UPDATE drafts SET status='queued', account_id=COALESCE(?, account_id), updated_at=? " +
@@ -295,7 +316,8 @@ export function enqueue(
 export function enqueueTargets(
   draftId: number,
   accountIds: number[],
-  scheduledAt: unknown = 0
+  scheduledAt: unknown = 0,
+  action = ""
 ): Record<string, unknown>[] {
   const draft = getDraftRow(draftId);
   if (draft.status === "published") throw new Error("该草稿已发布");
@@ -309,7 +331,7 @@ export function enqueueTargets(
   const jobIds = getDb().transaction(() => {
     const ids: number[] = [];
     for (const accountId of targets) {
-      const outcome = enqueueOne(draftId, accountId, scheduled, nextRun, stamp, platform);
+      const outcome = enqueueOne(draftId, accountId, scheduled, nextRun, stamp, platform, action);
       if (outcome.alreadyDone) continue;
       ids.push(outcome.row.id);
     }
@@ -331,15 +353,16 @@ export function enqueueMany(
   draftIds: number[],
   accountId: number | null = null,
   accountIds: number[] = [],
-  scheduledAt: unknown = 0
+  scheduledAt: unknown = 0,
+  action = ""
 ): Record<string, unknown>[] {
   const ids = [...new Set(draftIds.filter((item) => Number.isFinite(item) && item > 0))];
   if (!ids.length) throw new Error("请至少选择一篇草稿");
   const targets = [...new Set(accountIds.filter((item) => Number.isFinite(item) && item > 0))];
   const jobs: Record<string, unknown>[] = [];
   for (const draftId of ids) {
-    if (targets.length) jobs.push(...enqueueTargets(draftId, targets, scheduledAt));
-    else jobs.push(enqueue(draftId, accountId, scheduledAt));
+    if (targets.length) jobs.push(...enqueueTargets(draftId, targets, scheduledAt, action));
+    else jobs.push(enqueue(draftId, accountId, scheduledAt, action));
   }
   return jobs;
 }

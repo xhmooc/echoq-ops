@@ -4,9 +4,9 @@ import path from "node:path";
 import { now, ASSETS_DIR, DESIGN_DIR, UPLOAD_DIR } from "../core/config";
 import { execute, getDb, queryAll, queryOne } from "../core/db";
 import {
+  assertTitleFits,
   complianceIssues,
   normalizeDraftFields,
-  normalizeTitle,
   normalizeTopics,
   normalizeDesc,
   stripTagLines,
@@ -244,7 +244,13 @@ export function updateDraft(draftId: number, fields: Record<string, unknown>): R
   }
   if (!Object.keys(updates).length) return current;
   if ("title" in updates) {
-    updates.title = normalizeTitle(String(updates.title), String(current.title || ""), spec.title_max);
+    // 超限明确拒绝（400 + title_too_long），不把用户标题悄悄裁短。
+    updates.title = assertTitleFits(
+      String(updates.title),
+      platform,
+      spec.title_max,
+      String(current.title || "")
+    );
   }
   const topicsChanged = "topics" in updates;
   const topics = topicsChanged
@@ -303,7 +309,8 @@ export function switchPlatform(
       ? specOf(target, String(current.content_type || ""))
       : specForMedia(target, String(current.media_type || "image"));
   const topics = normalizeTopics(current.topics);
-  const title = normalizeTitle(String(current.title || ""), "", spec.title_max);
+  // 切平台会改变发布上限：超限必须让用户先改标题，不能悄悄裁。
+  const title = assertTitleFits(String(current.title || ""), target, spec.title_max);
   if (!title) throw new Error("标题为空，先补一个标题再切换平台");
   const desc = normalizeDesc(
     stripTagLines(String(current.desc || "")),
@@ -367,6 +374,8 @@ export function deleteDraft(draftId: number): boolean {
   getDb().transaction(() => {
     execute("DELETE FROM records WHERE draft_id = ?", draftId);
     execute("DELETE FROM jobs WHERE draft_id = ?", draftId);
+    // 出图台账按 draft_id 关联，草稿删除时一并清理，避免孤儿记录。
+    execute("DELETE FROM design_ledger WHERE draft_id = ?", draftId);
     execute("DELETE FROM drafts WHERE id = ?", draftId);
     if (row.topic_id) {
       const others = queryOne<{ n: number }>(

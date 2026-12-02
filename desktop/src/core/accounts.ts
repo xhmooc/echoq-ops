@@ -30,6 +30,7 @@ export interface AccountRow {
   exit_checked_at?: number;
   group_name?: string;
   tags?: string;
+  publish_capability?: string;
   last_error?: string;
   health_checked_at?: number;
   last_publish_at?: number;
@@ -94,6 +95,13 @@ export function serialize(row: AccountRow, todayCount?: number): Record<string, 
     tags = [];
   }
   const platform = row.platform || "xiaohongshu";
+  let publishCapability: Record<string, unknown> = {};
+  try {
+    const parsed = JSON.parse(row.publish_capability || "{}");
+    if (parsed && typeof parsed === "object") publishCapability = parsed as Record<string, unknown>;
+  } catch {
+    publishCapability = {};
+  }
   return {
     id: row.id,
     platform,
@@ -130,6 +138,8 @@ export function serialize(row: AccountRow, todayCount?: number): Record<string, 
     min_interval_sec: Number(row.min_interval_sec || 0),
     created_at: Number(row.created_at || 0),
     updated_at: Number(row.updated_at || 0),
+    // 目前只有公众号有「存草稿 / 直接发表」的区分，其它平台恒为 null。
+    publish_capability: platform === "wechat_mp" ? publishCapability : null,
     published_today: todayCount === undefined ? publishedToday(row.id) : todayCount,
   };
 }
@@ -141,7 +151,8 @@ export function publishedTodayMap(): Map<number, number> {
   const counts = new Map<number, number>();
   for (const row of queryAll<{ account_id: number; n: number }>(
     "SELECT account_id, COUNT(*) AS n FROM records WHERE success = 1 AND created_at >= ? " +
-      "AND message NOT LIKE '模拟发布%' AND IFNULL(result, '') NOT LIKE '%simulated%' GROUP BY account_id",
+      "AND message NOT LIKE '模拟发布%' AND IFNULL(result, '') NOT LIKE '%simulated%' " +
+      "AND IFNULL(result, '') NOT LIKE '%\"stage\":\"draft\"%' GROUP BY account_id",
     Math.floor(start.getTime() / 1000)
   )) {
     counts.set(Number(row.account_id), Number(row.n || 0));
@@ -155,7 +166,8 @@ export function publishedToday(accountId: number): number {
   const row = queryOne<{ n: number }>(
     "SELECT COUNT(*) AS n FROM records WHERE account_id = ? AND success = 1 " +
       "AND created_at >= ? AND message NOT LIKE '模拟发布%' " +
-      "AND IFNULL(result, '') NOT LIKE '%simulated%'",
+      "AND IFNULL(result, '') NOT LIKE '%simulated%' " +
+      "AND IFNULL(result, '') NOT LIKE '%\"stage\":\"draft\"%'",
     accountId,
     Math.floor(start.getTime() / 1000)
   );
@@ -331,6 +343,11 @@ export function deleteAccount(accountId: number): void {
     execute("DELETE FROM note_comments WHERE account_id = ?", accountId);
     execute("DELETE FROM risk_events WHERE account_id = ?", accountId);
     execute("DELETE FROM rate_events WHERE account_id = ?", accountId);
+    // 站内通知按 link_view/link_id 指向账号，删除账号时清掉对应提醒。
+    execute(
+      "DELETE FROM notification_events WHERE link_view = 'accounts' AND link_id = ?",
+      accountId
+    );
     execute("DELETE FROM accounts WHERE id = ?", accountId);
   })();
 }

@@ -58,17 +58,25 @@ md2wechat-skill（3802）、wewrite（3714）、wechat_articles_spider（3486）
 - Wechatsync 是扩展，依赖用户自己已登录的浏览器，不能做成服务端账号；
 - wechat_articles_spider 只读不写，且已停更。
 
-所以「浏览器扫码 + 网页后台接口」仍是唯一能同时满足扫码接入和写草稿的路线；
-高星项目只在「草稿优先」这一产品边界上作为对照。
+所以「浏览器扫码 + 网页后台接口」仍是唯一能同时满足扫码接入和写草稿/直接发表的路线；
+高星项目多在「只写草稿」的产品边界上，仅作为对照。
 
-公众号**只写草稿，不做群发**：
+公众号支持**存草稿**与**直接发表**两个动作，二者由调用方显式选择：
 
-- **草稿**：只写入草稿箱，不推送给关注者，可反复修改；
-- **群发/发表**：网页后台没有可稳定自动化的群发接口，官方 API 的群发/发布还需要
-  额外权限；本适配器不再调用 `masssend`，请管理员到公众号后台确认后手动发表。
+- **草稿 `action=draft`**：只写入草稿箱，不推送、不占额度，可反复修改；
+- **直接发表 `action=publish`**：建草稿后调 `/cgi-bin/freepublish/submit` 提交发表，
+  再用「已发表列表」确认，成功后拿到 `publish_id` / `article_id`；
+- **群发 `mass_send`**：仍然不支持。`/cgi-bin/masssend` 不调用；历史 payload 里带
+  `action=mass_send` 会被 400 拒绝，而不是伪造成成功。
 
-之前版本里的 `mass_send` / `visibility=0` 是错误假设，已删除；历史 payload 里带
-`action=mass_send` 会被明确拒绝，而不是伪造成成功。
+能力差异：未认证账号平台不开放发表接口，只能存草稿；认证订阅号每日 1 篇，服务号按平台月度配额。
+调用方可以用 `GET /api/accounts/{id}/capability` 或 `/api/accounts/{id}/check` 探测，
+探测不到时字段为 `null` 并明确说明「能力未知」。
+
+失败语义：
+
+- 平台明确返回 ret != 0 → 翻译成「登录失效 / 无发表权限 / 次数用尽 / 需管理员确认 / 内容违规」等，按 `kind` 重试或终止；
+- 提交后超时、返回非 JSON、已提交但列表里暂时找不到 → `pending_confirm`，**不会自动重试**，避免读者收到两条。
 
 ## 3. 扫码登录怎么用
 
@@ -166,23 +174,9 @@ POST /api/accounts/qr/{session_id}/window
 
 ### 浏览器依赖
 
-```powershell
-.\.venv\Scripts\python.exe -m pip install playwright
-```
-
-Windows 默认复用系统 Edge（`channel=msedge`），不需要再下载 Chromium。可用
-环境变量覆盖：
-
-| 变量 | 作用 |
-| --- | --- |
-| `OPS_BROWSER_CHANNEL` | `msedge` / `chrome` / 空（内置 Chromium） |
-| `OPS_BROWSER_EXECUTABLE` | 指定浏览器可执行文件 |
-| `OPS_BROWSER_HEADLESS` | 后台发布/回收默认 `1`（无头） |
-| `OPS_BROWSER_PROXY` | 浏览器代理 |
-| `OPS_BROWSER_TIMEOUT_MS` | 默认操作超时，默认 45000 |
-
-扫码流程不使用任何「窗口模式」环境变量：启动时固定无头，只有用户点
-「打开验证窗口」才会创建可见浏览器。
+Electron 版直接使用内置 Chromium 以隐藏窗口方式控制登录/发布页（CDP），不依赖
+Playwright 或本机安装的浏览器。发布与扫码复用同一套持久化登录态分区，扫码固定
+无头启动，只有用户点「打开验证窗口」才会创建可见窗口。
 
 ### 无头失败时的回退路径
 
@@ -225,13 +219,15 @@ Windows 默认复用系统 Edge（`channel=msedge`），不需要再下载 Chrom
 
 | 动作 | 触发方式 | 结果 |
 | --- | --- | --- |
-| 保存草稿 `draft` | 默认行为；显式传 `action=draft`，或 `visibility=1` | 只进草稿箱，不推送 |
-| 群发 `mass_send` | 不再支持 | 返回「公众号只支持保存草稿；群发/发表请在公众号后台人工完成」 |
+| 保存草稿 `draft` | 显式传 `action=draft` | 只进草稿箱，不推送、不占额度 |
+| 直接发表 `publish` | 显式传 `action=publish` | 提交发表并确认；成功返回 `publish_id` / `article_id` |
+| 群发 `mass_send` | 不支持 | 400「请明确选择 action=draft 或 action=publish」 |
 
 规格：标题 ≤64 字，正文 ≤20000 字，必须 1 张封面（jpg/jpeg/png，≤10MB）。
 
-防重复：重试时会先按标题查找 10 分钟内创建的草稿并复用，避免每次重试都新建
-一篇草稿；草稿不占任何发布额度，也不会刷新账号的「上次发布时间」。
+防重复：每次发布都新建草稿（按标题复用旧草稿会沿用旧正文和封面，反而发出错误内容）。
+发布失败后的重试由队列控制；一旦提交发表后结果未知，任务转 `pending_confirm` 并停止自动重试。
+草稿不占发布额度，也不会刷新账号的「上次发布时间」。
 
 ## 5. 已发布内容回收
 
@@ -264,9 +260,9 @@ Windows 默认复用系统 Edge（`channel=msedge`），不需要再下载 Chrom
 
 ### 二维码出不来
 
-1. 确认 `playwright` 已安装，且本机能手动打开
+1. 确认本机能手动打开
    `https://creator.douyin.com/` 或 `https://mp.weixin.qq.com/`；
-2. 把 `OPS_QR_MODE` 临时改成 `visible` 后重试，观察是否弹出安全验证；
+2. 点「打开验证窗口」观察是否弹出安全验证；
 3. 抖音登录页 class 名是随机哈希，代码会按「120-400px 正方形 data:image」兜底，
    如果仍取不到，保存页面截图并更新 `_QR_IMG_SELECTORS`；
 4. 公众号二维码失效后需要重新发起扫码，不会自动刷新。
@@ -291,7 +287,7 @@ Windows 默认复用系统 Edge（`channel=msedge`），不需要再下载 Chrom
 ### 抖音发布找不到上传入口/发布按钮
 
 说明创作者中心改版。先人工打开上传页确认按钮文案和 DOM，再更新
-`ops/platforms/douyin.py` 里的 `_file_input()` / `_submit()` 选择器。这类失败
+`desktop/src/platforms/douyin/adapter.ts` 里的上传 / 发布选择器。这类失败
 会归类为 `platform`，不会反复重试浪费账号次数。
 
 ### 抖音上传成功但发布结果未确认
@@ -314,7 +310,8 @@ token，最多等 30 秒；仍然拿不到才判失败，日志里会记录当�
 
 网页后台接口未公开，微信改版后可能整体失效。用有头浏览器打开后台，抓
 `/cgi-bin/appmsg`、`/cgi-bin/operate_appmsg` 的实际请求，同步更新路径和参数；
-失败会被归为 `platform`，不会伪装成功。群发接口 `/cgi-bin/masssend` 已不再调用。
+失败会被归为 `platform`，不会伪装成功。群发接口 `/cgi-bin/masssend` 不调用；发表走
+`/cgi-bin/freepublish/submit`，结果未知时进 `pending_confirm`。
 
 ### 回收列表为空但后台有文章
 
@@ -339,7 +336,7 @@ token，最多等 30 秒；仍然拿不到才判失败，日志里会记录当�
 
 ## 9. 维护边界
 
-- 平台页面/接口变更时只改 `ops/platforms/douyin.py`、`ops/platforms/wechat_mp.py`
+- 平台页面/接口变更时只改 `desktop/src/platforms/douyin/`、`desktop/src/platforms/wechat/`
   和本文件，不改发布队列、数据库和页面骨架；
 - 新增选择器要保留旧选择器作为候选，避免一次改版就完全失效；
 - 不要把「草稿保存成功」当成「已发表」，也不要在没有远端 ID 时伪造 ID；

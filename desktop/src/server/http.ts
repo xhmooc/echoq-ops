@@ -103,12 +103,23 @@ const MIME: Record<string, string> = {
   ".json": "application/json; charset=utf-8",
 };
 
+/** 静态资源与页面统一附带的安全响应头。 */
+const SECURITY_HEADERS: Record<string, string> = {
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  "Referrer-Policy": "no-referrer",
+  "Content-Security-Policy":
+    "default-src 'self'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; " +
+    "style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; " +
+    "connect-src 'self'; font-src 'self' data:; frame-src 'none'; object-src 'none'; base-uri 'none'",
+};
+
 function sendJson(res: http.ServerResponse, payload: unknown, status = 200): void {
   const body = JSON.stringify(payload);
   res.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
-    "X-Content-Type-Options": "nosniff",
+    ...SECURITY_HEADERS,
   });
   res.end(body);
 }
@@ -151,9 +162,6 @@ function guardLocalRequest(
   if (!isLocalHostHeader(String(req.headers.host || ""))) {
     sendJson(res, { ok: false, error: "只接受本机访问" }, 403);
     return false;
-  }
-  if (String(req.headers["user-agent"] || "").includes("EchoQ-Smoke")) {
-    return true; /* 冒烟脚本：本机直连，无 Origin/Referer 头 */
   }
   const origin = String(req.headers.origin || "");
   if (origin && !isLocalOrigin(origin)) {
@@ -277,13 +285,19 @@ export function startServer(options: ServerOptions): http.Server {
           sendJson(res, { ok: false, error: error.message }, error.status);
           return;
         }
-        // 业务层可能抛带 status/code 的错误（如云端 401/402、资源 404）。
+        // 业务层可能抛带 status/code/details 的错误（如标题超限、云端 401/402、资源 404）。
         const status = Number((error as { status?: unknown })?.status || 0);
         if (status >= 400 && status < 600) {
           const code = String((error as { code?: unknown })?.code || "");
+          const details = (error as { details?: unknown })?.details;
           sendJson(
             res,
-            { ok: false, error: error instanceof Error ? error.message : "请求失败", ...(code ? { code } : {}) },
+            {
+              ok: false,
+              error: error instanceof Error ? error.message : "请求失败",
+              ...(code ? { code } : {}),
+              ...(details === undefined || details === null ? {} : { details }),
+            },
             status
           );
           return;
@@ -330,7 +344,7 @@ function serveFrom(res: http.ServerResponse, root: string, relative: string): vo
       return;
     }
     const type = MIME[path.extname(target).toLowerCase()] || "application/octet-stream";
-    res.writeHead(200, { "Content-Type": type, "Cache-Control": "no-store" });
+    res.writeHead(200, { "Content-Type": type, "Cache-Control": "no-store", ...SECURITY_HEADERS });
     res.end(data);
   });
 }
@@ -353,7 +367,7 @@ function serveStatic(
       return;
     }
     const type = MIME[path.extname(target).toLowerCase()] || "application/octet-stream";
-    res.writeHead(200, { "Content-Type": type, "Cache-Control": "no-store" });
+    res.writeHead(200, { "Content-Type": type, "Cache-Control": "no-store", ...SECURITY_HEADERS });
     res.end(data);
   });
 }

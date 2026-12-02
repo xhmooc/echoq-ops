@@ -67,6 +67,7 @@ CREATE TABLE IF NOT EXISTS accounts (
   probe_success_count INTEGER NOT NULL DEFAULT 0,
   group_name TEXT NOT NULL DEFAULT '',
   tags TEXT NOT NULL DEFAULT '[]',
+  publish_capability TEXT NOT NULL DEFAULT '{}',
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
@@ -141,6 +142,7 @@ CREATE TABLE IF NOT EXISTS jobs (
   blocked_at INTEGER NOT NULL DEFAULT 0,
   result_state TEXT NOT NULL DEFAULT 'normal',
   confirm_deadline INTEGER NOT NULL DEFAULT 0,
+  publish_action TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   UNIQUE(draft_id, account_id),
@@ -176,6 +178,7 @@ CREATE TABLE IF NOT EXISTS published_notes (
   likes INTEGER,
   comments INTEGER,
   collects INTEGER,
+  shares INTEGER,
   published_at INTEGER NOT NULL DEFAULT 0,
   url TEXT NOT NULL DEFAULT '',
   raw TEXT NOT NULL DEFAULT '{}',
@@ -255,6 +258,7 @@ CREATE TABLE IF NOT EXISTS published_metrics_daily (
   likes INTEGER,
   comments INTEGER,
   collects INTEGER,
+  shares INTEGER,
   captured_at INTEGER NOT NULL,
   UNIQUE(note_id, day)
 );
@@ -375,6 +379,7 @@ const WANTED_COLUMNS: Record<string, Record<string, string>> = {
     probe_success_count: "INTEGER NOT NULL DEFAULT 0",
     group_name: "TEXT NOT NULL DEFAULT ''",
     tags: "TEXT NOT NULL DEFAULT '[]'",
+    publish_capability: "TEXT NOT NULL DEFAULT '{}'",
   },
   drafts: {
     platform: "TEXT NOT NULL DEFAULT 'xiaohongshu'",
@@ -392,6 +397,7 @@ const WANTED_COLUMNS: Record<string, Record<string, string>> = {
     result_state: "TEXT NOT NULL DEFAULT 'normal'",
     confirm_deadline: "INTEGER NOT NULL DEFAULT 0",
     submitted_at: "INTEGER NOT NULL DEFAULT 0",
+    publish_action: "TEXT NOT NULL DEFAULT ''",
   },
   published_notes: {
     health_state: "TEXT NOT NULL DEFAULT 'unknown'",
@@ -399,10 +405,12 @@ const WANTED_COLUMNS: Record<string, Record<string, string>> = {
     health_note: "TEXT NOT NULL DEFAULT ''",
     metrics_synced_at: "INTEGER NOT NULL DEFAULT 0",
     comment_synced_at: "INTEGER NOT NULL DEFAULT 0",
+    shares: "INTEGER",
   },
   records: { platform: "TEXT NOT NULL DEFAULT 'xiaohongshu'" },
   schedules: { platform: "TEXT NOT NULL DEFAULT 'xiaohongshu'" },
   topics: { category: "TEXT NOT NULL DEFAULT ''" },
+  published_metrics_daily: { shares: "INTEGER" },
 };
 
 const PLATFORM_INDEXES = [

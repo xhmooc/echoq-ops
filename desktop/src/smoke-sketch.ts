@@ -57,10 +57,12 @@ async function main(): Promise<void> {
     if (c.errors.length) throw new Error(`${style.key} 体检 errors：${c.errors.join("；")}`);
   }
 
-  // 2) 种子可复现：同 seed 渲染两遍逐字节一致
+  // 2) 种子可复现：同 seed 重新生成 + 重新截图，逐字节一致
   const htmlA = renderSketchDocument(page({}), "sk-flat", 42, 1080, 1440);
+  const htmlA2 = renderSketchDocument(page({}), "sk-flat", 42, 1080, 1440);
+  if (htmlA !== htmlA2) throw new Error("同 seed 两次生成的 HTML 不一致（确定性被破坏）");
   const pngA1 = await captureHtml(htmlA, 1080, 1440);
-  const pngA2 = await captureHtml(htmlA, 1080, 1440);
+  const pngA2 = await captureHtml(htmlA2, 1080, 1440);
   if (!pngA1.equals(pngA2)) throw new Error("同 seed 两次渲染不一致（确定性被破坏）");
   results.push({ name: "same-seed identical", bytes: pngA1.length });
 

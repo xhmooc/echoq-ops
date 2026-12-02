@@ -48,7 +48,7 @@ function prune(): void {
 export function submit(
   kind: string,
   key: string,
-  work: () => unknown,
+  work: () => unknown | Promise<unknown>,
   timeoutSec = 900
 ): Record<string, unknown> {
   expire();
@@ -73,20 +73,30 @@ export function submit(
   tasks.set(id, task);
   running.set(key, id);
   prune();
-  setTimeout(() => {
+  setTimeout(async () => {
     let outcome: Record<string, unknown>;
     try {
-      const result = work();
+      // 支持异步工作（配图等耗时操作），避免把 Promise 当成结果序列化。
+      const result = await work();
       let message = "处理完成";
+      let status = "success";
       if (Array.isArray(result)) {
         if (kind === "published") {
           const okCount = result.filter((item) => item && (item as Record<string, unknown>).ok).length;
           message = `已同步 ${result.length} 个账号，成功 ${okCount} 个`;
         } else {
-          message = `已生成 ${result.length} 篇草稿`;
+          const failed = result.filter(
+            (item) => item && (item as Record<string, unknown>).cards_error
+          ).length;
+          message =
+            failed > 0
+              ? `已生成 ${result.length} 篇草稿，其中 ${failed} 篇配图失败（草稿已保留，可手动配图后重试）`
+              : `已生成 ${result.length} 篇草稿`;
+          // 部分成功单独标记，前端可以显示「草稿已建，配图失败」而不是整单失败。
+          if (failed > 0) status = "partial";
         }
       }
-      outcome = { status: "success", result, message };
+      outcome = { status, result, message };
     } catch (error) {
       const text = error instanceof Error ? error.message : String(error);
       outcome = { status: "failed", error: text, message: text };

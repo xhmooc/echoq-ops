@@ -19,6 +19,7 @@ import { validateDraft } from "../../core/platform";
 import { getSetting } from "../../core/settings";
 import type { AccountRow } from "../../core/accounts";
 import { ingest } from "../../services/topics";
+import { captureTextEvidence } from "../../services/evidence";
 import {
   creatorDeleteNote,
   creatorNavigate,
@@ -381,10 +382,19 @@ export async function publish(
         error instanceof Error ? error.stack : String(error)
       }`
     );
+    const evidence = captureTextEvidence(
+      { platform: "xiaohongshu", accountId: Number(account.id), error: reason.message },
+      {
+        message: reason.message,
+        kind: reason.kind,
+        stack: error instanceof Error ? error.stack || "" : String(error),
+        account_id: account.id,
+      }
+    );
     return {
       ok: false,
       message: reason.message,
-      result: { stage: "publish", account_id: account.id },
+      result: { stage: "publish", account_id: account.id, evidence },
       kind: reason.kind,
     };
   }

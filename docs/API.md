@@ -1,6 +1,6 @@
 # 接口文档
 
-服务默认监听 `http://127.0.0.1:8710`，只对本机开放。所有接口返回 JSON，文件类路由（`/`、`/assets/`、`/designs/`、`/uploads/`、`/static/`）除外。
+服务默认监听 `http://127.0.0.1:8711`，只对本机开放。所有接口返回 JSON，文件类路由（`/`、`/assets/`、`/designs/`、`/uploads/`、`/static/`）除外。
 
 ## 1. 通用约定
 
@@ -31,17 +31,41 @@
 | 状态码 | 含义 |
 | --- | --- |
 | 200 | 成功 |
-| 202 | 已受理，返回后台任务 id（`/api/drafts`、`/api/published/sync`） |
-| 400 | 参数错误、平台未接入、账号与草稿平台不一致等 `ValueError` |
+| 400 | 参数错误、平台未接入、账号与草稿平台不一致等业务错误（含「密钥不可写」） |
+| 413 | 上传文件超过 128MB 上限 |
 | 404 | 资源不存在（`KeyError`） |
 | 500 | 未预期异常；业务异常带可读原因，统一附 `error_id` 供回查 |
+
+### 标题长度契约（400 + `title_too_long`）
+
+保存用户输入的标题（`POST /api/drafts/manual`、`PATCH /api/drafts/{id}`、`POST /api/drafts/{id}/switch-platform`）**不截断、不改写**：超过当前平台/内容类型的发布上限时，直接返回 `400`，前端应提示用户自己改到上限以内。
+
+```json
+{
+  "ok": false,
+  "error": "小红书标题最多 20 字，当前 23 字",
+  "code": "title_too_long",
+  "details": {
+    "code": "title_too_long",
+    "platform": "xiaohongshu",
+    "platform_name": "小红书",
+    "limit": 20,
+    "actual": 23
+  }
+}
+```
+
+- 上限取 `spec.title_max`（小红书 20 / 抖音 55 / 公众号 64 / B站与视频号见平台表），按用户感知字数计（emoji、代理对算 1 个字）。
+- `error` 文案可直接展示；`code`/`details` 是稳定字段，不要解析 `error` 取数字。
+- 生成侧（`/api/copy/generate`、洗稿、离线模板）仍会按上限收缩模型产出，属于「生成内容自适应」，与保存用户输入不是同一条路径。
+- 封面/配图渲染不受发布上限影响：`design-cards`、`design/cover` 仍按画布容量完整排主标题+副标题，只通过 `title_warning` 提示发布时会被平台截断。
 
 ### 通用字段
 
 - 时间：除特别说明外均为 **epoch 秒**（整数）。
 - 平台：`xiaohongshu` / `wechat_mp` / `douyin`。未接入平台返回 `platform_ready=false`。
 - 分页：`limit` 默认因接口而异，`offset` 从 0 开始。
-- 鉴权：**当前没有接口鉴权 / CSRF 防护**，安全边界完全依赖「只监听 127.0.0.1」。详见 `docs/REVIEW.md`。
+- 鉴权：**当前没有接口鉴权 / CSRF 防护**，安全边界完全依赖「只监听 127.0.0.1」以及 Host/Origin/Referer 校验；静态资源与 JSON 响应已附带 nosniff、X-Frame-Options、Referrer-Policy、CSP。旧版安全审查已归档到 `docs/archive/REVIEW-python.md`。
 
 ---
 
@@ -50,14 +74,15 @@
 | 方法 | 路径 | 请求 | 响应 |
 | --- | --- | --- | --- |
 | GET | `/` | — | 单页界面 HTML |
-| GET | `/api/health` | — | `{status:"ok", data_dir, key:{path, exists, outside_data_dir, restricted, warning}}` |
+| GET | `/api/health` | — | `{status:"ok", data_dir, host, key:{path, exists, valid, outside_data_dir, restricted, warning}}`；`restricted` 按实际监听地址是否为回环判断 |
 | GET | `/assets/{draft_dir}/{filename}` | 路径参数 | 图片文件；`..`、反斜杠、越界路径返回 404 |
-| POST | `/api/uploads` | `multipart/form-data`，字段 `files`（可多个） | `{paths:[绝对路径...]}`；仅 png/jpg/jpeg/webp/gif，单张 ≤12MB |
+| POST | `/api/uploads` | `multipart/form-data`，字段 `files`（可多个） | `{paths:[绝对路径...]}`；仅 png/jpg/jpeg/webp/gif 与常见视频后缀；请求体流式落盘，单文件 ≤128MB，超限返回 413 |
 | GET | `/api/overview` | — | 首页统计：账号、草稿、队列、今日发布、最近记录；另返回 `needs_action`（`pending_confirm` / `unread_notifications` / `abnormal_notes` / `expired_accounts`）与 `queue`（受阻原因聚合），供首页提醒条使用 |
-| GET | `/api/platforms` | — | `PlatformAdapter.describe()` 列表：规格、可见范围、限额、能力、数据来源 |
+| GET | `/api/platforms` | — | `PlatformAdapter.describe()` 列表：规格、可见范围、`publish_actions`、限额、能力（含 `features.mass_send`）、数据来源。公众号的 `mass_send=true` 表示平台支持直接发表，账号级真实能力看 `accounts[].publish_capability` |
 | GET | `/api/published` | 见第 3 节 | 已发布内容，带 `total/limit/offset/meta` |
-| POST | `/api/published/sync` | `{account_id?, account_ids?, pages?}` | 202 + 后台任务；`pages` 默认 2，上限 `OPS_SYNC_MAX_PAGES`（默认 20） |
+| POST | `/api/published/sync` | `{account_id?, account_ids?, pages?}` | 同步执行并直接返回 200；`pages` 默认 2，上限 `OPS_SYNC_MAX_PAGES`（默认 20，可调大） |
 | GET | `/api/published/accounts` | `platform?` | 每账号同步状态：`synced_at/sync_error/cached_count/ready` |
+| POST | `/api/published/delete` | `{platform, account_id, remote_note_id, title?, record_id?}` | 删除已发布内容；**仅 `wechat_mp` 支持**，扫码时返回 `waiting:true`（见第 3 节） |
 
 ---
 
@@ -92,8 +117,8 @@
 | `cover_kind` | str | 本地 | `remote` / `local` |
 | `note_type` | str | 平台 | `image` / `video` |
 | `visibility` | str | 平台，缺失显示「平台未返回」 | 可见范围 |
-| `views` | int/null | 平台 | 小红书为「小眼睛」阅读数；本地占位为 `null` |
-| `likes` / `comments` / `collects` | int/null | 平台 | 互动数据；本地占位为 `null` |
+| `views` | int/null | 平台 | 小红书为「小眼睛」阅读数，抖音为播放量；本地占位为 `null` |
+| `likes` / `comments` / `collects` / `shares` | int/null | 平台 | 互动数据，抖音回读分享数；平台未返回时为 `null`，不写 0 |
 | `published_at` | int | 平台 / 本地记录时间 | 发布时间 |
 | `url` | str | 平台 | 原帖链接；小红书带 `xsec_token` |
 | `source` | str | 本地 | `platform`（平台同步）/ `local_record`（本地占位） |
@@ -129,15 +154,16 @@
     "local_only": ["草稿关联（local_draft_id / local_draft_title）", "..."],
     "merge_rule": "同一账号的同一 remote_note_id 只出现一次；平台同步优先。",
     "sync": {
-      "interval_hours": 6,
+      "interval_hours": null,
       "manual": "POST /api/published/sync",
+      "note": "Node 版未实现定时同步线程，只能手动触发。",
       "failure": "同步失败写入账号的 sync_error，页面展示最近一次错误；已缓存内容不受影响。"
     },
     "platforms": {
       "xiaohongshu": {"name": "小红书", "ready": true, "data_sources": ["..."]}
     }
   },
-  "sync_interval_hours": 6
+  "sync_interval_hours": null
 }
 ```
 
@@ -174,26 +200,48 @@
 { "account_ids": [1, 2], "pages": 2 }
 ```
 
-- 不传账号：同步所有启用账号；
-- 不传 `pages`：默认 2 页；单次最多 `OPS_SYNC_MAX_PAGES` 页（默认 20），每页 30 条；
-- 返回 202 + 任务对象 `{id, kind:"published", status:"running", ...}`，用 `GET /api/tasks/{id}` 轮询；
-- 任务 `result` 是每个账号的同步结果数组：
-  `{ok, account_id, fetched, saved, pages, truncated, next_cursor, message}`；
-  某个账号失败不会让整个任务变成 failed，前端需按 `ok` 展示；
-- **截断提示**：`truncated=true` 表示本次已到页数上限、平台还有更多内容，`message` 会明确写出；
-  调大请求里的 `pages` 或环境变量 `OPS_SYNC_MAX_PAGES` 后再次同步即可继续；
-- 同一账号已有同步在跑时，该账号返回 `{ok:false, message:"该账号正在同步，请稍后再试"}`，不会重复请求平台；
-- 账号正在真实发布时跳过本次同步，返回 `{ok:false, skipped:true, message:"账号正在发布，稍后自动重试同步"}`，
-  不会占用发布锁，也不会并发打平台接口；
-- 未接入平台返回 `{ok:false, message:"...内容回收接入位尚未实现"}`。
+- 响应为 `200`，直接返回 `{ok, data:{account_ids, synced, ok_count, results, message}}`，没有后台任务、不需要轮询；
+- 不传账号：遍历**所有启用账号**；`account_ids` 中的账号必须存在，否则 404；
+- 不传 `pages`：默认 2 页；单次最多 `OPS_SYNC_MAX_PAGES` 页（默认 20，可调大），每页 30 条；
+- `results` 每项为 `{account_id, platform, ok, synced, message}`；某个账号失败不影响其它账号；
+- **跨平台保护**：只有 `wechat_mp`、`xiaohongshu` 与 `douyin` 允许同步。显式传入视频号/B 站账号时返回
+  `{ok:false, message:"<平台> 的作品回读尚未实现"}`，不会落到公众号分支，也不会写入 `wechat_mp`；
+  抖音走独立分支（创作者中心作品管理页），不会交给公众号解析器；
+- 抖音按「滚动加载」一次性回读（默认 50 条、最多 100 条），不支持游标翻页；`pages` 只影响上限；
+- 同步成功时会把当天指标写入 `published_metrics_daily`（同一 `note_id + day` 采用覆盖），
+  并重算 `published_notes.health_state`。
 
 ### `POST /api/published/health-check`
 
 ```json
-{ "account_id": 0 }
+{ "account_id": 0, "pages": 2 }
 ```
 
-按规则检查已同步作品：发布超 24 小时仍 0 浏览 → `zero_views`；平台返回违规/审核不通过 → `risky`；平台返回删除/下架 → `removed`；累计浏览明显回落 → `risky`。异常会写一条站内通知（30 分钟内去重）。返回 `{checked, counts:{state: n}, message}`。
+真实巡检：对指定账号（或所有启用的 `wechat_mp`/`xiaohongshu` 账号）拉取平台列表并落库，再按已存指标重算
+`published_notes.health_state`。规则：四项指标全空 → `unknown`；有指标但浏览与互动全为 0 → `zero_views`；
+其余 → `normal`。返回 `{checked, notes, synced, zero_views, no_data, results, message}`，其中 `checked` 是账号数。
+
+### `POST /api/published/delete`
+
+删除已发布内容。**目前只开放公众号（`wechat_mp`）已发表文章**，其它平台明确返回不支持，不会假装成功：
+
+```json
+{ "platform": "wechat_mp", "account_id": 13, "remote_note_id": "2247483716", "title": "文章标题" }
+```
+
+后端走公众号后台真实链路（发表记录 → 悬停标题 → 「···」→ 删除 → 确定），并回查 `is_deleted` 确认。
+
+| 结果 | 响应 `data` |
+| --- | --- |
+| 删除成功 | `{ok:true, stage:"deleted", remote_note_id, message:"已从公众号历史消息中删除"}`；本地 `published_notes.health_state` 置为 `removed`，并写一条删除审计 `records` |
+| 需要扫码 | `{ok:true, waiting:true, stage:"waiting_verification", message:"…等待微信扫码…"}`，可见窗口保持；扫码完成后后台继续删除并落库 |
+| 扫码超时 | `{ok:false, stage:"timeout", message:"等待微信扫码超时…"}` |
+| 用户关窗 | `{ok:false, stage:"cancelled", message:"删除窗口已被关闭…"}` |
+| 平台拒绝/页面异常 | `{ok:false, stage:"failed", message:"…"}` |
+| 其它平台 | `{ok:false, stage:"unsupported", message:"暂不支持删除…内容；目前只有公众号已发表文章支持删除"}` |
+
+删除的实际效果：文章从公众号历史消息/内容列表中移除，链接打开显示「该内容已被发布者删除」；
+**已经推送到用户微信里的消息收不回**。删除后本地不删除历史记录，只标记为 `removed`。
 
 ### `GET /api/published/{id}/metrics`
 
@@ -220,8 +268,8 @@
 
 ### 同步频率与失败提示
 
-- 自动：`PublishedSyncThread` 启动后立即检查一次，之后每 30 分钟检查；账号距上次同步超过 6 小时才拉取，每次只同步一个到期账号。
-- 手动：`POST /api/published/sync` 随时可触发。
+- 自动：Node 版**未实现**定时同步线程（`PublishedSyncThread` 属于旧 Python 版），不会后台自动拉取。
+- 手动：`POST /api/published/sync` 或 `/api/published/sync-all` 随时可触发。
 - 失败：写入 `accounts.published_sync_error`，`GET /api/published/accounts` 与列表 `meta.accounts[].sync_error` 都能看到；已缓存内容不删除。
 
 ---
@@ -238,8 +286,11 @@
 | POST | `/api/accounts/qr/{sid}/save` | `{name?}` | 扫码确认后落库；公众号/抖音保存加密会话 JSON |
 | POST | `/api/accounts/qr/{sid}/window` | — | 用户明确点击「打开验证窗口」后调用；仅 `needs_action` 状态可用，用当前登录态启动可见浏览器 |
 | PATCH | `/api/accounts/{id}` | `{name?, enabled?, daily_limit?, min_interval_sec?, proxy?, proxy_group?, group_name?, tags?, status?}` | 更新账号 |
-| DELETE | `/api/accounts/{id}` | — | 删除账号，同时清 `published_notes` / `published_metrics_daily` / `note_comments` / `risk_events` / `rate_events`，草稿与任务解绑 |
-| POST | `/api/accounts/{id}/check` | — | 登录态巡检，结果写回账号；冷却结束后需连续探测成功 `probe_target` 次才恢复发布（每次间隔约 5 分钟） |
+| — | 账号对象新增字段 | — | `publish_capability`：公众号存 `{account_type, verified, publish_limit_per_day, mass_send, detail}`，其它平台为 `null` |
+| DELETE | `/api/accounts/{id}` | — | 删除账号，同时清 `published_notes` / `published_metrics_daily` / `note_comments` / `risk_events` / `rate_events` / `notification_events`，草稿与任务解绑 |
+| POST | `/api/accounts/{id}/check` | — | 登录态巡检，结果写回账号；公众号会顺带探测发表能力并写入 `publish_capability`（返回体带 `capability`）。抖音总预算 30 秒（首页 20s、创作者中心 12s、账号信息 6s），超预算返回 `{ok:false, checking:true, message:"…超时（仍在后台进行）…"}`，此时不会把账号标记为失效。冷却结束后需连续探测成功 `probe_target` 次才恢复发布（每次间隔约 5 分钟） |
+| GET | `/api/accounts/{id}/capability` | — | 公众号发表能力：`capability{account_type, verified, publish_limit_per_day, mass_send, detail}`；探测不到时字段为 `null` 并给出原因。其它平台返回 `capability:null` |
+| POST | `/api/accounts/{id}/publish` | `{title, desc, body_html?, wx_theme?, images[], content_type?, action, notify?}` | 公众号直发/存草稿；`action` 必填（`draft`\|`publish`）；`notify` 缺省 `false`（只发布、不群发通知、不推送） |
 | GET | `/api/accounts/groups` | — | 已有分组名列表 |
 | GET | `/api/accounts/{id}/diagnose` | — | 一屏诊断：`account`、`publish`（可否发布/原因/额度/下次可用）、`environment`（Profile/代理/出口/读写通道）、`sync`、`checklist`、`jobs`、`recent_records`（含 `evidence`）、`risk_events` |
 | POST | `/api/accounts/{id}/proxy-test` | — | 测试该账号代理出口；出口变化会写 `risk_events(exit_changed)` 并通知 |
@@ -272,13 +323,13 @@
 | --- | --- | --- | --- |
 | POST | `/api/copy/generate` | `{brief, topic?, tone?, tags?, product?, use_llm?, platform?}` | 生成文案，不落库；模型失败会返回离线模板，并带 `llm_error/retryable` |
 | POST | `/api/copy/check` | `{title, desc, topics?, platform?}` | 合规检查；按平台返回 `title_max/desc_max` |
-| POST | `/api/copy/rewrite` | `{text, title?, angle?, tone?, with_cards?, use_llm?, platform?}` | 洗稿 |
+| POST | `/api/copy/rewrite` | `{title, desc? 或 body?, angle?, tone?, platform?}` | 洗稿；先走云端模型，未登录/失败自动回落离线模板，并返回 `engine` 与 `llm_error` |
 | GET | `/api/drafts` | `status? platform? limit? offset?` | 草稿列表 + 总数 |
 | POST | `/api/drafts/manual` | 见下 | 保存创作页内容 |
-| POST | `/api/drafts` | `{topic_ids, tone?, variants?, with_cards?, platform?, content_type?, account_id?, use_llm?, product?}` | 202 + 任务；批量由选题生成 |
-| GET | `/api/tasks/{task_id}` | — | 任务状态：`running/success/failed`、`deadline_at` 与结果；超过截止时间会变 `failed` |
-| POST | `/api/drafts/{id}/rewrite` | `{angle?, tone?, with_cards?, use_llm?, platform?}` | 草稿洗稿；`platform` 缺省沿用原草稿平台 |
-| POST | `/api/drafts/{id}/convert` | `{target_platform, tone?, use_llm?}` | 平台互转：公众号长文 ↔ 小红书笔记，新建草稿，原草稿不变 |
+| POST | `/api/drafts` | `{topic_ids, tone?, variants?, with_cards?, card_style_mode?, card_style?, card_style_pool?, platform?, content_type?, account_id?, product?}` | 202 + 任务 id，用 `GET /api/tasks/{id}` 轮询。`with_cards=true` 时逐篇配图（每篇单独随机选模板，一次出齐该篇所有页面）；某篇配图失败时任务状态为 `partial`，该篇结果带 `cards_error` 且 `images` 为空 |
+| GET | `/api/tasks/{task_id}` | — | 任务状态：`running/success/partial/failed`、`deadline_at` 与结果；`partial` 表示草稿已建但部分配图失败；超过截止时间会变 `failed` |
+| POST | `/api/drafts/{id}/rewrite` | `{angle?, tone?, platform?}` | 草稿洗稿；`platform` 缺省沿用原草稿平台，模型失败回落离线模板 |
+| POST | `/api/drafts/{id}/convert` | `{target_platform, tone?}` | 平台互转：公众号长文 ↔ 小红书笔记，新建草稿，原草稿不变 |
 | POST | `/api/drafts/{id}/switch-platform` | `{platform}` | 在原草稿上切换平台，不新建草稿，图片全部保留 |
 | POST | `/api/drafts/{id}/motion` | `{...}` | 生成 6 秒循环动图；产物不混进发布图列表 |
 | POST | `/api/drafts/{id}/artwork-inline` | `{...}` | 给公众号正文生成一张横向插画，不改封面，直接返回可插入的图片路径 |
@@ -288,7 +339,7 @@
 | POST | `/api/richtext/style` | `{html, theme}` | 一键排版：把公众号正文内联样式整体换成指定主题 |
 | GET | `/api/drafts/{id}` | — | 草稿详情（含 `spec/spec_problems/can_publish/jobs`） |
 | PATCH | `/api/drafts/{id}` | `{title?, desc?, topics?, images?, visibility?, account_id?, status?, body_md?, body_html?}` | 更新；平台与内容类型不可改 |
-| DELETE | `/api/drafts/{id}` | — | 删除草稿并级联清理图片、发布记录、队列任务 |
+| DELETE | `/api/drafts/{id}` | — | 删除草稿并级联清理图片、发布记录、队列任务、`design_ledger` 出图台账 |
 | POST | `/api/drafts/batch-delete` | `{draft_ids:[...]}` | 批量删除 |
 
 `platform` 取值与账号表一致：`xiaohongshu` / `wechat_mp` / `douyin`，缺省为 `xiaohongshu`（向后兼容）。
@@ -342,6 +393,8 @@
 
 `body_md` / `body_html` 仅公众号使用：服务端会清洗 HTML，发布时把正文里的本地图片上传到微信素材库并替换成 CDN 地址；其它平台会忽略这两个字段。
 
+`title` 超过平台上限时返回 `400 + title_too_long`（见「标题长度契约」），不会落库、也不会被截短。
+
 ---
 
 ## 7. 配图
@@ -373,7 +426,7 @@
 | 方法 | 路径 | 请求 | 说明 |
 | --- | --- | --- | --- |
 | GET | `/api/jobs` | `limit?, offset?, status?, reason?` | 队列列表 + 总数；`status=waiting` 只看 pending/retry，`reason` 按当前等待原因精确筛选 |
-| POST | `/api/jobs` | `{draft_ids:[...], account_id?, account_ids?, scheduled_at?}` | 入队；校验平台就绪、账号同平台、幂等 |
+| POST | `/api/jobs` | `{draft_ids:[...], account_id?, account_ids?, scheduled_at?, action?}` | 入队；校验平台就绪、账号同平台、幂等。草稿含公众号时必须显式传 `action=draft\|publish`，否则 400 |
 | POST | `/api/jobs/{id}/retry` | — | 手动重试；`pending_confirm` 会被拒绝，必须先人工确认 |
 | POST | `/api/jobs/{id}/cancel` | — | 取消；`pending_confirm` 不允许直接取消 |
 | POST | `/api/jobs/{id}/confirm` | `{published: true\|false}` | 人工确认「结果待确认」：已发布记 success 并刷新账号；未发布记 failed，可再重试 |
@@ -390,7 +443,23 @@
 平台动作差异：
 
 - 小红书/抖音：`visibility` 就是作品可见范围（抖音 `0` 公开、`1` 仅自己、`2` 好友）。
-- 微信公众号：只保存草稿（`visibility=1` 或不传 `action`）；`action=mass_send` 会被拒绝并提示到后台人工发表。草稿成功不代表已发表。
+- 微信公众号：必须显式选择 `action`：
+  - `action=draft`：只保存草稿，不占发表额度，`result.stage="draft"`；
+  - `action=publish`：建草稿 → **后台编辑器 UI 发表**（底部「发表」→ 确认弹窗 → 弹窗「发表」）→ 拉已发表列表确认，
+    成功返回 `result.stage="published"`、`result.article_id`（appmsgid）、`result.content_url`、`result.msg_id`、`result.confirm_state="confirmed"`；
+  - `notify` 控制「群发通知」，**默认 `false`**：只发布、不推送、不触发微信扫码。
+    只有显式传 `notify=true` / `"1"` / `"true"` / `"on"` 才会打开群发通知；
+  - `notify=true` 且平台要求扫码时，接口先返回
+    `{ok:true, waiting:true, result:{action:"publish", stage:"waiting_verification", draft_id, submitted:"unknown", notify:true}, message:"…等待扫码…"}`，
+    可见窗口保持打开；扫码完成后后台继续发表，并把结果回写到同一条 `records`，不会重复提交；
+  - 等待扫码超时 → `kind="network"`、`result.stage="timeout"`；用户关闭窗口 → `result.stage="cancelled"`
+    （未点「发表」时明确未发出，已点过则按结果未知处理）；
+  - 平台明确拦截（运营规则答题、账号受限）→ `result.stage="dialog"` + `result.dialog_text`；
+  - 提交后结果未知（超时、已提交但列表未出现）返回 `kind="network"`、`result.submitted="unknown"`，
+    任务进入 `pending_confirm`，**绝不自动重试**；
+  - 缺省或不认识的动作值返回 400，不会静默降级成草稿，也不会替用户发出去；
+  - 平台错误码会被翻译：登录失效、无发表权限、次数用尽、需管理员确认、内容违规等，
+    原始 `ret` 保留在 `result.evidence` 的快照里。
 
 ---
 
@@ -400,7 +469,7 @@
 | --- | --- | --- | --- |
 | GET | `/api/schedules` | `limit?, offset?` | 列表；响应带 `total`、`limit`、`offset`，用于真分页 |
 | POST | `/api/schedules` | `{name, kind, platform?, trigger_type?, time_of_day?, weekdays?, interval_minutes?, config?}` | 新建 |
-| POST | `/api/schedules/quick` | `{what, when, platform?, name?, tone?, card_style?}` | 引导式新建；未接入平台只能建「找选题」 |
+| POST | `/api/schedules/quick` | `{what, when, platform?, name?, tone?, card_style?, card_style_mode?, card_style_pool?, publish_action?}` | 引导式新建；未接入平台只能建「找选题」。`card_style_mode` 默认 `random`（每轮随机一套模板，同一篇多页保持一致），`fixed` 时用 `card_style` |
 | PATCH | `/api/schedules/{id}` | 任意可更新字段 | 编辑 / 启停 |
 | DELETE | `/api/schedules/{id}` | — | 删除并清运行记录 |
 | POST | `/api/schedules/{id}/run` | — | 立即执行一次 |
@@ -434,7 +503,7 @@
 | GET | `/api/cloud/doctor` | 可选 `?model=` | 云端体检：可达性、登录态、文案 Key、模型白名单、订阅额度逐项返回 `{ok, logged_in, items:[{key,name,ok,detail}]}` |
 | GET | `/api/update` | 可选 `?current=1.0.0` | 客户端版本检查；转发云端 `/api/app/version`（`product=ops`），返回 `{checked,current,update_available,mandatory,latest:{version,notes,published_at,min_supported,download}}`；连不上云端时 `checked=false`，前端静默跳过 |
 
-- 未登录时 `POST /api/copy/generate`、洗稿、批量草稿等入口返回 401「请先登录 EchoQ 账号后再使用 AI 生成」。
+- 未登录或云端不可用时，`POST /api/copy/generate`、洗稿、批量草稿等入口**不会返回 401**，而是自动回落离线模板，并在响应里带 `engine:"offline"` 与 `llm_error` 说明原因；登录后同一入口自动切换为模型生成。
 - 订阅到期或额度用完返回 402，页面据提示引导续费；付费配图同理由 `paid.configured` 与 `reason` 体现。
 
 ### 10.2 通知中心
@@ -483,7 +552,7 @@
 已发布内容页只需要两个接口：
 
 1. `GET /api/published`：列表、筛选、分页、`meta.accounts`（同步状态）与 `meta.sources`（数据来源说明）。
-2. `POST /api/published/sync` → 用返回的 `data.id` 轮询 `GET /api/tasks/{id}`，完成后刷新列表；`result` 是数组，按每项 `ok` 展示成功或失败。
+2. `POST /api/published/sync` → 直接返回 `200` 与 `results` 数组，不再有 202/任务 id；按每项 `ok` 展示成功或失败后刷新列表。
 
 展示建议：
 

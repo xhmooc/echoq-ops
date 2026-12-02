@@ -5,7 +5,7 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
-FILM = Path(r"D:\Projects\EchoQ-Ops\promo-video\film")
+FILM = Path(__file__).resolve().parent / "film"
 
 
 def main() -> int:

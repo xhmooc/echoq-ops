@@ -14,6 +14,37 @@ const userBase =
   process.env.APPDATA ||
   path.join(os.homedir(), ".local", "share");
 
+/* 加载 .env：真实环境变量优先；打包版读用户目录 .env，源码运行补读仓库根 .env。 */
+function loadDotEnv(): void {
+  const candidates = [
+    path.join(userBase, "EchoQ-Ops", ".env"),
+    path.join(__dirname, "..", "..", "..", ".env"),
+  ];
+  for (const file of candidates) {
+    try {
+      if (!fs.existsSync(file)) continue;
+      for (const rawLine of fs.readFileSync(file, "utf8").split(/\r?\n/)) {
+        const line = rawLine.trim();
+        if (!line || line.startsWith("#")) continue;
+        const eq = line.indexOf("=");
+        if (eq <= 0) continue;
+        const key = line.slice(0, eq).trim();
+        let value = line.slice(eq + 1).trim();
+        if (
+          (value.startsWith("'") && value.endsWith("'")) ||
+          (value.startsWith('"') && value.endsWith('"'))
+        ) {
+          value = value.slice(1, -1);
+        }
+        if (!(key in process.env)) process.env[key] = value;
+      }
+    } catch {
+      /* .env 读取失败不影响启动，走默认值 */
+    }
+  }
+}
+loadDotEnv();
+
 export const APP_NAME = "应声运营";
 export const USER_DIR = process.env.OPS_USER_DIR
   ? path.resolve(process.env.OPS_USER_DIR)
@@ -33,11 +64,11 @@ export const LOG_DIR = path.join(DATA_DIR, "logs");
 export const BACKUP_DIR = path.join(DATA_DIR, "backups");
 export const EVIDENCE_DIR = path.join(DATA_DIR, "evidence");
 export const TMP_DIR = path.join(DATA_DIR, "tmp");
-// 源码运行时前端在仓库的 ops/web/static；打包后由 electron-builder 复制到 resources/web。
+// 源码运行时前端在仓库的 desktop/web；打包后由 electron-builder 复制到 resources/web。
 export const WEB_STATIC_DIR = (() => {
   const packaged = process.resourcesPath ? path.join(process.resourcesPath, "web") : "";
   if (packaged && fs.existsSync(path.join(packaged, "index.html"))) return packaged;
-  return path.join(__dirname, "..", "..", "..", "ops", "web", "static");
+  return path.join(__dirname, "..", "..", "web");
 })();
 
 export const PORT = Number(process.env.OPS_DESKTOP_PORT || 8711);

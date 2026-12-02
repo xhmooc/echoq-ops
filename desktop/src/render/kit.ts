@@ -8,13 +8,14 @@
  *  - 先有内容，再有版式：页数由内容量决定。
  *
  * 平台政策：
- *  - 标题按平台压缩（小红书 10 / 抖音 12 / 公众号 14 字），保留 `|` 手动断行，
- *    截断不补省略号——完整句子留给副标题或内页；
+ *  - 封面标题不按平台字数裁切（那是发布标题的限制）；封面按画布容量排
+ *    「主标题 + 副标题」，超出用 {@link titleLimitWarning} 在草稿页提示；
  *  - 封面不塞目录/页码回顾；
  *  - 标签数量按平台收敛（小红书 8 / 公众号 3 / 抖音 3）；
  *  - 抖音图文 3:4 画布，安全区顶/底各 40px 内不放文字。
  */
 import type { CardPage } from "./templates";
+import { platformLabel, specOf } from "../core/platform";
 
 export interface PlatformProfile {
   key: string;
@@ -91,43 +92,33 @@ export function platformCanvas(platform: unknown): { width: number; height: numb
 }
 
 /**
- * 标题按平台压缩：保留 `|` 手动断行（不做中文自动断行），
- * 按字符截断且不补省略号。
- */
-export function clampTitle(raw: unknown, max: number): string {
-  const text = String(raw || "").trim();
-  const chars = Array.from(text.replace(/\|/g, "").trim());
-  if (chars.length <= max) return text;
-  const parts = text.split("|").map((part) => part.trim()).filter(Boolean);
-  if (parts.length <= 1) return chars.slice(0, max).join("");
-  let used = 0;
-  const out: string[] = [];
-  for (const part of parts) {
-    const room = max - used;
-    if (room <= 0) break;
-    const piece = Array.from(part).slice(0, room).join("");
-    out.push(piece);
-    used += Array.from(piece).length;
-  }
-  return out.join("|");
-}
-
-/**
- * 平台化精简 pass：标题压缩、封面去目录、标签收敛。
- * 条目分页沿用 buildCardPages 的每页 capacity（balanced=3，与平台政策一致）。
+ * 平台化精简 pass：封面去目录、标签收敛。
+ *
+ * 封面标题不再按平台字数上限裁切——平台上限只约束「发布用正文标题」，
+ * 封面是视觉排版，按画布容量排（主标题 + 副标题拆行在 media-engine 里完成）。
+ * 需要提醒用户时用 {@link titleLimitWarning} 在草稿页提示，绝不砍图上的字。
  */
 export function applyPlatformPolicy(pages: CardPage[], platform: unknown): CardPage[] {
   const profile = platformProfile(platform);
   return pages.map((page) => {
     const next: CardPage = { ...page };
     if (next.kind === "cover") {
-      next.title = clampTitle(next.title, profile.titleMax);
       // 封面只留主角：不塞目录、不放页码回顾
       next.toc = [];
     }
     next.tags = next.tags.slice(0, profile.tagsMax);
     return next;
   });
+}
+
+/** 发布标题超平台规格上限的提示（给草稿页/配图步用，不影响封面排版）。
+ *  上限取发布规格 `spec.title_max`（小红书 20 / 抖音 55 / 公众号 64），不是封面容量。 */
+export function titleLimitWarning(raw: unknown, platform: unknown): string {
+  const spec = specOf(platform);
+  const limit = Number(spec.title_max) || 0;
+  const chars = Array.from(String(raw || "").trim().replace(/\|/g, ""));
+  if (!limit || chars.length <= limit) return "";
+  return `标题 ${chars.length} 字超过${platformLabel(platform)}发布上限 ${limit} 字，发布时会被平台截断；封面按画布容量完整排版`;
 }
 
 /** 公众号「一稿多版」：横幅 + 方图；其余平台单画布。 */

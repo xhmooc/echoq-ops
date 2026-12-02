@@ -8,8 +8,9 @@
 """
 from pathlib import Path
 
-SRC = Path(r"c:\Users\徐豪\.trae-cn\attachments\3cd210a3-5914-4571-977b-47415d9243df_538e092e-6374-49b6-b794-0829fc9ba4f8_index.html")
-DST_DIR = Path(r"D:\Projects\EchoQ-Ops\promo-video\film\assets\prototype")
+_HERE = Path(__file__).resolve().parent
+SRC = _HERE.parent / "docs" / "prototype" / "index.html"
+DST_DIR = _HERE / "film" / "assets" / "prototype"
 DST = DST_DIR / "index.html"
 
 BOOTSTRAP = r"""

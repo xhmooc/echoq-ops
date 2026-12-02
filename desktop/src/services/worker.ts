@@ -16,6 +16,8 @@ import { ASSETS_DIR, DESIGN_DIR, UPLOAD_DIR, now } from "../core/config";
 import { execute, getDb, queryAll, queryOne } from "../core/db";
 import { log } from "../core/log";
 import { getIntSetting } from "../core/settings";
+import { probeVideo } from "../core/videoProbe";
+import { parseTruthyFlag } from "../core/envFlags";
 import {
   DEFAULT_PLATFORM,
   normalizePlatform,
@@ -30,7 +32,12 @@ import {
   type AccountRow,
 } from "../core/accounts";
 import { getJobRow } from "./queue";
-import { publishDraft, type PublishPayload } from "../platforms/wechat/publish";
+import {
+  parsePublishAction,
+  publishDraft,
+  type PublishPayload,
+} from "../platforms/wechat/publish";
+import { detectCapability, type WechatCapability } from "../platforms/wechat/capability";
 import { publish as publishXiaohongshu } from "../platforms/xiaohongshu/adapter";
 import { publish as publishDouyin } from "../platforms/douyin/adapter";
 import { publish as publishBilibili } from "../platforms/bilibili/adapter";
@@ -52,6 +59,7 @@ interface JobLike {
   result_state?: string;
   confirm_deadline?: number;
   submitted_at?: number;
+  publish_action?: string;
   created_at: number;
   updated_at: number;
 }
@@ -662,7 +670,39 @@ async function executeJob(job: JobLike): Promise<Record<string, unknown>> {
 
   const platform = normalizePlatform(draft.platform);
   const payload = draftPayload(draft);
-  const draftOnly = platform === "wechat_mp";
+
+  // 公众号必须由用户明确选择「存草稿」还是「直接发表」。旧任务没有记录动作，
+  // 既不能偷偷降级成草稿，也不能替用户发出去，只能要求重新入队。
+  let wechatAction: "draft" | "publish" = "publish";
+  if (platform === "wechat_mp") {
+    const stored = String(job.publish_action || "").trim();
+    if (!stored) {
+      return fail(
+        job,
+        "该公众号任务未指定发表动作（历史任务）。请在队列中取消后重新入队，并选择「保存草稿」或「直接发送」",
+        "platform",
+        null,
+        { final: true }
+      );
+    }
+    wechatAction = parsePublishAction(stored);
+  }
+  const draftOnly = platform === "wechat_mp" && wechatAction === "draft";
+
+  // 视频元数据：文件大小一定可读；时长/分辨率用内置 ffmpeg 探测，失败就跳过。
+  let videoSize = 0;
+  let videoMeta: { duration_sec?: number; width?: number; height?: number } = {};
+  if (payload.video) {
+    const local = assetFile(String(payload.video));
+    if (local) {
+      try {
+        videoSize = fs.statSync(local).size;
+      } catch {
+        videoSize = 0;
+      }
+      videoMeta = probeVideo(local);
+    }
+  }
 
   const problems = validateDraft(
     platform,
@@ -671,6 +711,10 @@ async function executeJob(job: JobLike): Promise<Record<string, unknown>> {
       desc: String(payload.desc || ""),
       images: (payload.images as unknown[]) || [],
       media_type: String(payload.media_type || ""),
+      size_bytes: videoSize,
+      duration_sec: videoMeta.duration_sec,
+      width: videoMeta.width,
+      height: videoMeta.height,
     },
     String(payload.content_type || "")
   );
@@ -728,9 +772,7 @@ async function executeJob(job: JobLike): Promise<Record<string, unknown>> {
     );
   }
 
-  const dryRun = ["1", "true", "yes", "on"].includes(
-    String(process.env.OPS_DRY_RUN || "").trim().toLowerCase()
-  );
+  const dryRun = parseTruthyFlag(process.env.OPS_DRY_RUN);
   if (dryRun) {
     const fakeId = randomBytes(12).toString("hex");
     return succeed(
@@ -866,8 +908,25 @@ async function executeJob(job: JobLike): Promise<Record<string, unknown>> {
     wx_theme: String(payload.wx_theme || ""),
     images: (payload.images as string[]) || [],
     content_type: String(payload.content_type || ""),
+    action: wechatAction,
   };
-  const outcome = await publishDraft(decryptSession(account), wechatPayload, account.proxy);
+  let capability: WechatCapability | null = null;
+  try {
+    const parsed = JSON.parse(String(account.publish_capability || "{}"));
+    if (parsed && typeof parsed === "object" && Object.keys(parsed).length) {
+      capability = parsed as WechatCapability;
+    }
+  } catch {
+    capability = null;
+  }
+  const outcome = await publishDraft(
+    decryptSession(account),
+    wechatPayload,
+    account.proxy,
+    capability || (wechatAction === "publish" ? detectCapability("") : null),
+    // 定时链路也只发布、不群发通知；平台要扫码时才自动弹窗等人工处理。
+    { notify: false, visible: false }
+  );
   if (outcome.ok) {
     return succeed(job, account, outcome.message || "发布成功", outcome.result, !draftOnly);
   }

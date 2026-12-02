@@ -69,7 +69,7 @@ const origin = config.origin.replace(/\/$/, '');
 const sitemapUrl = origin + (config.sitemap || '/sitemap.xml');
 
 async function fetchText(url, init) {
-  const res = await fetch(url, { redirect: 'follow', ...init });
+  const res = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(15000), ...init });
   return { res, text: await res.text() };
 }
 
@@ -97,7 +97,7 @@ async function submitIndexNow(urls) {
   if (!keyRes.ok || keyBody.trim() !== key) {
     return bad(
       `IndexNow 密钥文件未就绪：${keyLocation}\n` +
-        `  期望内容：${key}\n` +
+        `  期望内容：${key.slice(0, 4)}…（共 ${key.length} 字符）\n` +
         `  实际：HTTP ${keyRes.status} ${JSON.stringify(keyBody.trim().slice(0, 80))}\n` +
         `  请先把网站目录里的 ${path.basename(keyLocation)} 部署到站点根目录。`
     );
@@ -130,7 +130,7 @@ async function submitBaidu(urls) {
 
   // 百度接口的 site 参数要传不带协议的主机名（传 https:// 会返回 400 site init fail）
   const endpoint =
-    'http://data.zz.baidu.com/urls?site=' +
+    'https://data.zz.baidu.com/urls?site=' +
     encodeURIComponent(new URL(origin).host) +
     '&token=' +
     encodeURIComponent(token);
