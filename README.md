@@ -22,8 +22,8 @@
 
 从 [v0.3.4 Release](https://github.com/xhmooc/echoq-ops/releases/tag/v0.3.4) 下载安装版或免安装版，支持 Windows 10 / 11（x64）：
 
-- 安装版：[EchoQ-Ops-Next-Setup-0.3.4.exe](https://github.com/xhmooc/echoq-ops/releases/download/v0.3.4/EchoQ-Ops-Next-Setup-0.3.4.exe)
-- 免安装版：[EchoQ-Ops-Next-Portable-0.3.4.exe](https://github.com/xhmooc/echoq-ops/releases/download/v0.3.4/EchoQ-Ops-Next-Portable-0.3.4.exe)
+- 安装版：[EchoQ-Ops-Next-Setup-0.3.4.exe](https://dl.job.echoq.cn/echoq-ops-0.3.4-setup.exe)
+- 免安装版：[EchoQ-Ops-Next-Portable-0.3.4.exe](https://dl.job.echoq.cn/echoq-ops-0.3.4-portable.exe)
 - 校验值：同页 `SHA256SUMS-0.3.4.txt`
 
 当前版本**不含自动更新**，升级请手动下载新版安装包覆盖安装（免安装版直接替换文件）。

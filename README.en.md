@@ -22,8 +22,8 @@
 
 Get the installer or portable build from the [v0.3.4 release](https://github.com/xhmooc/echoq-ops/releases/tag/v0.3.4). Windows 10 / 11 (x64):
 
-- Installer: [EchoQ-Ops-Next-Setup-0.3.4.exe](https://github.com/xhmooc/echoq-ops/releases/download/v0.3.4/EchoQ-Ops-Next-Setup-0.3.4.exe)
-- Portable: [EchoQ-Ops-Next-Portable-0.3.4.exe](https://github.com/xhmooc/echoq-ops/releases/download/v0.3.4/EchoQ-Ops-Next-Portable-0.3.4.exe)
+- Installer: [EchoQ-Ops-Next-Setup-0.3.4.exe](https://dl.job.echoq.cn/echoq-ops-0.3.4-setup.exe)
+- Portable: [EchoQ-Ops-Next-Portable-0.3.4.exe](https://dl.job.echoq.cn/echoq-ops-0.3.4-portable.exe)
 - Checksums: `SHA256SUMS-0.3.4.txt` on the same release page
 
 This version does **not** include auto-update. To upgrade, download the new build and install over the old one (or replace the portable files).
