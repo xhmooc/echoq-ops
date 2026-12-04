@@ -11,7 +11,7 @@
 <p align="center">小红书运营、公众号运营、抖音运营一体化运营工作台：本地运行，一条链路跑完「选题 → 写稿 → 配图 → 排期 → 发布 → 运营数据回收」。</p>
 
 <p align="center">
-  <b>0.3.3</b> · Windows 10 / 11 (x64) · <a href="https://ops.echoq.cn/demo/">在线体验原型</a> · <a href="https://github.com/xhmooc/echoq-ops/releases/tag/v0.3.3">下载 0.3.3</a>
+  <b>0.3.4</b> · Windows 10 / 11 (x64) · <a href="https://ops.echoq.cn/demo/">在线体验原型</a> · <a href="https://github.com/xhmooc/echoq-ops/releases/tag/v0.3.4">下载 0.3.4</a>
 </p>
 
 > 一个跑在本机的 Windows 图文运营工作台。配好账号和频率后，它每天自动完成「找选题 → 写稿 → 配图 → 出图/出视频 → 定时发布 → 回收数据」整条链路；你也可以随时接管，手动挑题、改稿、换图。程序单进程运行，默认只监听 `127.0.0.1:8711`，账号、草稿、配图、发布记录全部保存在本机。仅用于内容创作与运营效率提升，使用前请确认符合各平台规则与当地法律法规。
@@ -20,11 +20,11 @@
 
 ## 下载与安装
 
-从 [v0.3.3 Release](https://github.com/xhmooc/echoq-ops/releases/tag/v0.3.3) 下载安装版或免安装版，支持 Windows 10 / 11（x64）：
+从 [v0.3.4 Release](https://github.com/xhmooc/echoq-ops/releases/tag/v0.3.4) 下载安装版或免安装版，支持 Windows 10 / 11（x64）：
 
-- 安装版：[EchoQ-Ops-Next-Setup-0.3.3.exe](https://github.com/xhmooc/echoq-ops/releases/download/v0.3.3/EchoQ-Ops-Next-Setup-0.3.3.exe)
-- 免安装版：[EchoQ-Ops-Next-Portable-0.3.3.exe](https://github.com/xhmooc/echoq-ops/releases/download/v0.3.3/EchoQ-Ops-Next-Portable-0.3.3.exe)
-- 校验值：同页 `SHA256SUMS-0.3.3.txt`
+- 安装版：[EchoQ-Ops-Next-Setup-0.3.4.exe](https://github.com/xhmooc/echoq-ops/releases/download/v0.3.4/EchoQ-Ops-Next-Setup-0.3.4.exe)
+- 免安装版：[EchoQ-Ops-Next-Portable-0.3.4.exe](https://github.com/xhmooc/echoq-ops/releases/download/v0.3.4/EchoQ-Ops-Next-Portable-0.3.4.exe)
+- 校验值：同页 `SHA256SUMS-0.3.4.txt`
 
 当前版本**不含自动更新**，升级请手动下载新版安装包覆盖安装（免安装版直接替换文件）。
 
@@ -45,7 +45,7 @@
 - **公众号**：走后台编辑器「发表」→ 确认弹窗提交，默认关闭群发通知；需要扫码时窗口自动弹出等待确认。群发接口未接入，「发表」与「群发」是两件事。已发表文章可删除，删除前需扫码验证。
 - **抖音**：视频与图文均通过创作者中心发布，作品管理页回读标题、封面、发布时间、播放/点赞/评论/分享与可见性。发布依赖页面结构，平台改版时会明确提示「找不到上传入口/发布按钮」，不会假装成功。
 
-> 0.3.3 稳定版只开放以上三个平台。视频号、B站、微信贴图属于 0.4.0 预览能力，不在本版界面出现。
+> 0.3.4 稳定版只开放以上三个平台。视频号、B站、微信贴图属于 0.4.0 预览能力，不在本版界面出现。
 
 ## 全自动是怎么跑的
 
@@ -125,7 +125,7 @@
 
 ## 快速开始
 
-1. **下载安装**：从 [Releases](https://github.com/xhmooc/echoq-ops/releases/tag/v0.3.3) 下载安装版或免安装版，支持 Windows 10 / 11（x64）
+1. **下载安装**：从 [Releases](https://github.com/xhmooc/echoq-ops/releases/tag/v0.3.4) 下载安装版或免安装版，支持 Windows 10 / 11（x64）
 2. **接入账号**：扫码登录或导入 Cookie，账号凭据加密保存在本机
 3. **打开全自动**：选平台、设频率与发布时间，其余交给它跑
 
@@ -148,14 +148,13 @@ npm test
 
 项目已完成 Electron + TypeScript 全栈迁移，旧版 Python 运营台已整体移除，桌面端界面资源位于 `desktop/web/`。
 
-## 这一版改了什么（0.3.3）
+## 这一版改了什么（0.3.4）
 
-公众号真实发表与作品管理版：
+公众号发表收口与配图模板改版：
 
-- **公众号发表走后台真实链路**：改为后台编辑器「发表」→ 确认弹窗提交，默认关闭「群发通知」，需要扫码时窗口自动弹出等待确认
-- **公众号已发布文章删除**：已发表列表支持删除，删除前微信扫码验证
-- **标题硬校验**：按平台上限拦截超长标题（小红书 20 / 抖音 55 / 公众号 64），给出中文原因
-- **抖音作品管理与数据**：已发布作品滚动回收，支持分享数展示与按平台筛选
+- **公众号发表默认不群发**：在公众号后台编辑器底部「发表」→ 确认弹窗里提交，默认关闭「群发通知」；需要群发时可在弹窗里手动开启，避免默认打扰粉丝
+- **已发布文章删除（扫码验证）**：已发表列表支持删除，删除前需管理员 / 运营者微信扫码验证；扫码超时或关闭窗口会返回明确状态，不会静默失败
+- **配图模板与多选样式重做**：模板卡片只保留缩略图、名称与关键标签；内容库、选题池、账号列表的勾选常显，选中态统一为高亮描边 + 角标，批量操作只在有选中项时出现
 
 ## 开发与打包
 
@@ -202,7 +201,7 @@ EchoQ-Ops/
 
 - 本项目是内部运营工具，不绕过验证码；发布频率、账号风控与使用后果由使用者承担
 - 本机接口无 Token 鉴权，只校验 Host / Origin / Referer；只应监听 `127.0.0.1`，不要直接暴露到公网
-- 0.3.3 稳定版只有小红书、公众号、抖音三个平台对外；视频号 / B站 / 微信贴图在 0.4.0 预览分支验证，不在本版界面出现
+- 0.3.4 稳定版只有小红书、公众号、抖音三个平台对外；视频号 / B站 / 微信贴图在 0.4.0 预览分支验证，不在本版界面出现
 - 当前版本不含自动更新，也不包含云端服务端组件
 - 上游 `vendor/xhs_utils/` 来自 [cv-cat/Spider_XHS](https://github.com/cv-cat/Spider_XHS)，遵循其 MIT 许可
 

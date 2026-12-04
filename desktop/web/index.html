@@ -98,7 +98,7 @@
         <div class="tb-drop">
           <button type="button" data-act="shortcuts">快捷键速查</button>
           <button type="button" data-act="help">帮助中心</button>
-          <button type="button" data-act="update">检查更新<span class="k js-app-version">v0.3.3</span></button>
+          <button type="button" data-act="update">检查更新<span class="k js-app-version">v0.3.4</span></button>
           <div class="tb-sep"></div>
           <button type="button" data-act="about">关于应声运营</button>
         </div>
@@ -787,7 +787,6 @@
                   </div>
                   <div class="style-tabs" id="style-tabs" role="tablist" aria-label="模板分组"></div>
                   <div class="style-grid" id="card-style-grid" role="radiogroup" aria-label="免费模板风格"></div>
-                  <p class="hint" id="card-style-hint">只影响配图版式，不改动正文内容。</p>
                 </div>
               </div>
               <div class="card-actions">
@@ -942,8 +941,7 @@
             <button class="icon-btn lib-density" id="draft-density" type="button" title="切换密度" aria-label="切换密度">
               <svg class="ico" width="15" height="15"><use href="#i-grid"></use></svg>
             </button>
-            <button class="btn small ghost lib-select-toggle" id="btn-draft-select" aria-pressed="false">多选</button>
-            <!-- 多选控件融进这一条工具栏：不进多选完全不渲染，选中后才出现动作 -->
+            <!-- 勾选框常显；这行动作只在有选中项时出现，覆盖在筛选条上，不推动下方列表 -->
             <div class="select-inline" id="draft-select-inline" hidden>
               <label class="check all-check">
                 <input type="checkbox" id="draft-check-all" />
@@ -1142,8 +1140,7 @@
         </select>
         <button class="btn small ghost" type="button" id="btn-filter-more" aria-expanded="false" aria-controls="filter-extra">筛选</button>
         <button class="btn small ghost" type="button" id="btn-toggle-dedupes">去重记录</button>
-        <button class="btn small ghost lib-select-toggle" type="button" id="btn-topic-select" aria-pressed="false">多选</button>
-        <!-- 多选动作融进工具栏：不进多选不渲染，选中后才出现批量操作 -->
+        <!-- 勾选框常显；选中后才出现批量操作，覆盖在筛选条上，不推动列表 -->
         <div class="select-inline" id="topic-select-inline" hidden>
           <label class="check all-check"><input type="checkbox" id="topic-check-all" /><span>全选本页</span></label>
           <span class="bulk-count" id="topic-selected">未选择</span>
@@ -1406,7 +1403,6 @@
         <select class="mini-select" id="account-group-filter" aria-label="按分组筛选">
           <option value="">全部分组</option>
         </select>
-        <button class="btn small ghost" id="btn-account-batch" aria-pressed="false">多选</button>
         <div class="select-inline" id="account-batch-bar" hidden>
           <label class="check all-check"><input type="checkbox" id="account-check-all" /><span>全选</span></label>
           <span class="bulk-count" id="account-selected-count">已选 0 个</span>
@@ -1548,7 +1544,7 @@
             <div class="card profile-card">
               <div class="card-head"><h3>关于</h3></div>
               <div class="device-row">
-                <div class="txt"><b>应声运营</b><span>版本 <i class="js-app-version" style="font-style:normal">v0.3.3</i> · 已是最新</span></div>
+                <div class="txt"><b>应声运营</b><span>版本 <i class="js-app-version" style="font-style:normal">v0.3.4</i> · 已是最新</span></div>
                 <button class="btn sm" type="button" id="profile-update">检查更新</button>
               </div>
               <div class="device-row">
@@ -1753,7 +1749,7 @@
     <div class="up-group">
       <button class="up-item" type="button" data-view="settings"><svg class="ico" width="15" height="15"><use href="#i-settings"></use></svg>设置<kbd class="kbd">Ctrl ,</kbd></button>
       <button class="up-item" type="button" id="up-help"><svg class="ico" width="15" height="15"><use href="#i-help"></use></svg>帮助与反馈<svg class="up-chev" width="13" height="13"><use href="#i-chevron-right"></use></svg></button>
-      <button class="up-item" type="button" id="up-update"><svg class="ico" width="15" height="15"><use href="#i-refresh"></use></svg>检查更新<span class="up-sub js-app-version">v0.3.3</span></button>
+      <button class="up-item" type="button" id="up-update"><svg class="ico" width="15" height="15"><use href="#i-refresh"></use></svg>检查更新<span class="up-sub js-app-version">v0.3.4</span></button>
     </div>
     <button class="up-out login" type="button" id="up-login" hidden><svg class="ico" width="15" height="15"><use href="#i-user"></use></svg>登录云端账号</button>
     <button class="up-out" type="button" id="up-quit"><svg class="ico" width="15" height="15"><use href="#i-logout"></use></svg>退出登录</button>

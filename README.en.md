@@ -11,7 +11,7 @@
 <p align="center">An all-in-one operations workbench for Xiaohongshu operations, WeChat Official Account operations, and Douyin operations: one local pipeline covering topic research, drafting, illustration, scheduling, publishing, and metrics collection.</p>
 
 <p align="center">
-  <b>0.3.3</b> · Windows 10 / 11 (x64) · <a href="https://ops.echoq.cn/demo/">Interactive prototype</a> · <a href="https://github.com/xhmooc/echoq-ops/releases/tag/v0.3.3">Download 0.3.3</a>
+  <b>0.3.4</b> · Windows 10 / 11 (x64) · <a href="https://ops.echoq.cn/demo/">Interactive prototype</a> · <a href="https://github.com/xhmooc/echoq-ops/releases/tag/v0.3.4">Download 0.3.4</a>
 </p>
 
 > A Windows content operations workbench that runs locally. Once accounts and a publishing frequency are configured, it runs the whole loop every day: find topics → write → illustrate → render images/video → schedule → publish → collect metrics. You can take over at any step to pick a topic, edit a draft, or swap an image. The app runs as a single process and listens on `127.0.0.1:8711` by default; accounts, drafts, images, and publish records stay on your machine. Intended for content creation and operations efficiency; make sure your use complies with each platform's rules and local laws.
@@ -20,11 +20,11 @@
 
 ## Download and install
 
-Get the installer or portable build from the [v0.3.3 release](https://github.com/xhmooc/echoq-ops/releases/tag/v0.3.3). Windows 10 / 11 (x64):
+Get the installer or portable build from the [v0.3.4 release](https://github.com/xhmooc/echoq-ops/releases/tag/v0.3.4). Windows 10 / 11 (x64):
 
-- Installer: [EchoQ-Ops-Next-Setup-0.3.3.exe](https://github.com/xhmooc/echoq-ops/releases/download/v0.3.3/EchoQ-Ops-Next-Setup-0.3.3.exe)
-- Portable: [EchoQ-Ops-Next-Portable-0.3.3.exe](https://github.com/xhmooc/echoq-ops/releases/download/v0.3.3/EchoQ-Ops-Next-Portable-0.3.3.exe)
-- Checksums: `SHA256SUMS-0.3.3.txt` on the same release page
+- Installer: [EchoQ-Ops-Next-Setup-0.3.4.exe](https://github.com/xhmooc/echoq-ops/releases/download/v0.3.4/EchoQ-Ops-Next-Setup-0.3.4.exe)
+- Portable: [EchoQ-Ops-Next-Portable-0.3.4.exe](https://github.com/xhmooc/echoq-ops/releases/download/v0.3.4/EchoQ-Ops-Next-Portable-0.3.4.exe)
+- Checksums: `SHA256SUMS-0.3.4.txt` on the same release page
 
 This version does **not** include auto-update. To upgrade, download the new build and install over the old one (or replace the portable files).
 
@@ -45,7 +45,7 @@ On a fresh machine the app creates its database and cookie encryption key automa
 - **WeChat Official Accounts**: publishes through the backend editor's "Publish" → confirmation dialog, with group notification off by default; when a QR scan is required, the verification window opens automatically. The mass-send API is not used — "publish" and "mass send" are different actions. Published articles can be deleted, with QR verification first.
 - **Douyin**: video and image-text are both published through the Creator Center, and the work manager provides title, cover, publish time, plays, likes, comments, shares, and visibility. Publishing depends on page structure; when the platform changes, the app reports "cannot find the upload entry / publish button" instead of pretending to succeed.
 
-> The 0.3.3 stable release exposes only these three platforms. WeChat Channels, Bilibili, and WeChat image messages are 0.4.0 preview capabilities and do not appear in this version's UI.
+> The 0.3.4 stable release exposes only these three platforms. WeChat Channels, Bilibili, and WeChat image messages are 0.4.0 preview capabilities and do not appear in this version's UI.
 
 ## How the automation runs
 
@@ -125,7 +125,7 @@ Sign in by QR code or import cookies; credentials are encrypted locally (a `secr
 
 ## Quick start
 
-1. **Download and install**: get the installer or portable build from [Releases](https://github.com/xhmooc/echoq-ops/releases/tag/v0.3.3). Windows 10 / 11 (x64)
+1. **Download and install**: get the installer or portable build from [Releases](https://github.com/xhmooc/echoq-ops/releases/tag/v0.3.4). Windows 10 / 11 (x64)
 2. **Connect accounts**: sign in by QR or import cookies; credentials are encrypted on your machine
 3. **Turn on automation**: pick platforms, frequency, and publish times; let it run
 
@@ -148,14 +148,13 @@ npm test
 
 The project has completed its Electron + TypeScript migration; the old Python operations console has been removed, and desktop UI assets live in `desktop/web/`.
 
-## What's new in 0.3.3
+## What's new in 0.3.4
 
-Real WeChat publishing and work management:
+WeChat publishing polish and a redesigned image-template picker:
 
-- **Real WeChat publishing path**: uses the backend editor's "Publish" → confirmation dialog, with group notification off by default; the verification window opens automatically when a QR scan is required
-- **Delete published WeChat articles**: remove a published article from the published list, with QR verification before deletion
-- **Hard title limits**: titles over the platform cap are rejected with a clear reason (Xiaohongshu 20 / Douyin 55 / WeChat 64)
-- **Douyin work management and metrics**: published works are collected from the work manager, with share counts and platform filtering in the published list
+- **Publishing no longer notifies followers by default**: submit through the WeChat backend editor's "Publish" → confirmation dialog with group notification off; turn it on manually in the dialog when needed
+- **Delete published articles with QR verification**: remove a published article from the published list; an admin/operator QR scan is required, and timeouts or closed windows return an explicit status instead of failing silently
+- **Redesigned template cards and multi-select styling**: template cards keep only the thumbnail, name, and key tags; library, topic, and account checkboxes are always visible, with a highlighted outline + corner badge for selection and batch actions appearing only when something is selected
 
 ## Development and packaging
 
@@ -202,7 +201,7 @@ EchoQ-Ops/
 
 - This is an internal operations tool and does not bypass CAPTCHAs; publishing frequency, account risk control, and the consequences of use are the user's responsibility
 - The local API has no token auth and validates only Host / Origin / Referer; listen on `127.0.0.1` only and never expose it to the public internet
-- The 0.3.3 stable release exposes only Xiaohongshu, WeChat Official Accounts, and Douyin; WeChat Channels, Bilibili, and WeChat image messages are verified on the 0.4.0 preview branch and are not shown in this version
+- The 0.3.4 stable release exposes only Xiaohongshu, WeChat Official Accounts, and Douyin; WeChat Channels, Bilibili, and WeChat image messages are verified on the 0.4.0 preview branch and are not shown in this version
 - This version has no auto-update and does not include the cloud/server components
 - `vendor/xhs_utils/` comes from [cv-cat/Spider_XHS](https://github.com/cv-cat/Spider_XHS) under the MIT license
 

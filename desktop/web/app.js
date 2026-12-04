@@ -45,9 +45,6 @@ const state = {
   selectedTopics: new Set(),
   selectedDrafts: new Set(),
   draftAllMatched: false,
-  /* 多选模式：关掉时不渲染任何多选控件，勾选态也一并清空。 */
-  draftSelectMode: false,
-  topicSelectMode: false,
   cardStyleGroup: "",
   setupView: "accounts",
   topicPage: 1,
@@ -78,7 +75,6 @@ const state = {
   jobReason: "",
   accountGroups: [],
   accountGroupFilter: "",
-  accountBatch: false,
   accountPicked: new Set(),
   accountCheck: null,
   accountDrawerId: null,
@@ -5348,26 +5344,12 @@ function renderLibrary() {
   updateDraftSelected();
 }
 
-function toggleDraftPick(id) {
-  if (state.selectedDrafts.has(id)) state.selectedDrafts.delete(id);
-  else state.selectedDrafts.add(id);
-  state.draftAllMatched = false;
-  updateDraftSelected();
-}
-
 function updateDraftSelected() {
   const count = state.selectedDrafts.size;
   const pageIds = state.drafts.map((draft) => draft.id);
   const pageSelected = pageIds.filter((id) => state.selectedDrafts.has(id)).length;
-  const view = $("#view-library");
-  if (view) view.classList.toggle("is-selecting", state.draftSelectMode);
-  const toggle = $("#btn-draft-select");
-  if (toggle) {
-    toggle.setAttribute("aria-pressed", String(state.draftSelectMode));
-    toggle.textContent = state.draftSelectMode ? "退出多选" : "多选";
-  }
   const inline = $("#draft-select-inline");
-  if (inline) inline.hidden = !state.draftSelectMode;
+  if (inline) inline.hidden = count === 0;
 
   const all = $("#draft-check-all");
   if (all) {
@@ -5397,7 +5379,7 @@ function updateDraftSelected() {
 
   const scope = $("#draft-select-scope");
   if (scope) {
-    scope.hidden = !(state.draftSelectMode && state.draftAllMatched);
+    scope.hidden = !state.draftAllMatched;
     if (state.draftAllMatched) {
       scope.textContent = `已跨页选中当前筛选下的全部 ${count} 篇，删除和入队会作用于这些草稿。`;
     }
@@ -5420,19 +5402,6 @@ function updateDraftSelected() {
   $$("#draft-grid .draft-check").forEach((node) => {
     node.checked = state.selectedDrafts.has(Number(node.dataset.id));
   });
-}
-
-/* 进入/退出内容库多选：退出时清空勾选，界面回到普通浏览状态。 */
-function setDraftSelectMode(on) {
-  state.draftSelectMode = Boolean(on);
-  if (!state.draftSelectMode) {
-    state.selectedDrafts.clear();
-    state.draftAllMatched = false;
-  }
-  updateDraftSelected();
-  const grid = $("#draft-grid");
-  if (grid) grid.dataset.sig = "";
-  renderLibrary();
 }
 
 /* 筛选条件变化时清空选择，避免批量操作到已经不可见的草稿。 */
@@ -6603,15 +6572,8 @@ function renderTopics() {
 
 function updateTopicSelected() {
   const count = state.selectedTopics.size;
-  const view = $("#view-topics");
-  if (view) view.classList.toggle("is-selecting", state.topicSelectMode);
-  const toggle = $("#btn-topic-select");
-  if (toggle) {
-    toggle.setAttribute("aria-pressed", String(state.topicSelectMode));
-    toggle.textContent = state.topicSelectMode ? "退出多选" : "多选";
-  }
   const inline = $("#topic-select-inline");
-  if (inline) inline.hidden = !state.topicSelectMode;
+  if (inline) inline.hidden = count === 0;
   const label = $("#topic-selected");
   if (label) label.textContent = count ? `已选 ${count} 条` : "勾选后批量处理";
   /* 语气/变体/生成草稿这些动作只随选中出现，未选中时不占位。 */
@@ -6628,10 +6590,9 @@ function updateTopicSelected() {
   if (all) all.checked = count > 0 && count === state.topics.length;
 }
 
-/* 进入/退出选题池多选：退出时清空勾选并收起批量动作。 */
-function setTopicSelectMode(on) {
-  state.topicSelectMode = Boolean(on);
-  if (!state.topicSelectMode) state.selectedTopics.clear();
+/* 清空选题勾选并收起批量动作。 */
+function clearTopicSelection() {
+  state.selectedTopics.clear();
   renderTopics();
 }
 
@@ -8324,13 +8285,11 @@ function renderAccounts() {
         state.accountPicked.has(account.id) ? " picked" : ""
       }">
         <div class="acc-top">
-          ${
-            state.accountBatch
-              ? `<input type="checkbox" class="account-pick" data-account-pick="${account.id}" ${
-                  state.accountPicked.has(account.id) ? "checked" : ""
-                } aria-label="选择账号" />`
-              : ""
-          }
+          <label class="account-pick-wrap">
+            <input type="checkbox" class="account-pick" data-account-pick="${account.id}" ${
+              state.accountPicked.has(account.id) ? "checked" : ""
+            } aria-label="选择账号" />
+          </label>
           ${
             accountAvatarImage(account, "plat", 34, 9) ||
             `<span class="plat ${plat.cls}" style="width:34px;height:34px;border-radius:9px;font-size:14px">${esc(
@@ -8397,11 +8356,8 @@ function renderAccountGroupFilter() {
 
 function renderAccountBatchBar() {
   const bar = $("#account-batch-bar");
-  const toggle = $("#btn-account-batch");
-  if (!bar || !toggle) return;
-  bar.hidden = !state.accountBatch;
-  toggle.setAttribute("aria-pressed", String(state.accountBatch));
-  toggle.textContent = state.accountBatch ? "退出多选" : "多选";
+  if (!bar) return;
+  bar.hidden = state.accountPicked.size === 0;
   const count = $("#account-selected-count");
   if (count) count.textContent = state.accountPicked.size ? `已选 ${state.accountPicked.size} 个` : "勾选后批量处理";
   const actions = $("#account-batch-actions");
@@ -10566,32 +10522,6 @@ async function doAction(action, element) {
 
 function bindEvents() {
   document.addEventListener("click", async (event) => {
-    /* 多选模式下点卡片本体 = 勾选/取消，不再打开编辑器；卡片内的动作按钮照常响应。 */
-    if (state.draftSelectMode || state.topicSelectMode) {
-      const hitAction = event.target.closest("[data-action]");
-      const card =
-        event.target.closest("#draft-grid article.content-card, #draft-grid .draft-tile") ||
-        event.target.closest("#topic-list .topic-card");
-      const actionName = hitAction ? hitAction.dataset.action : "";
-      if (card && (!hitAction || actionName === "open-draft" || actionName === "score-explain")) {
-        event.preventDefault();
-        event.stopPropagation();
-        const id = Number(card.dataset.id);
-        if (card.classList.contains("topic-card")) {
-          /* 就地更新勾选态，避免每次点击整列表重渲染导致连点失效。 */
-          const on = !state.selectedTopics.has(id);
-          if (on) state.selectedTopics.add(id);
-          else state.selectedTopics.delete(id);
-          card.classList.toggle("selected", on);
-          const box = card.querySelector(".topic-check");
-          if (box) box.checked = on;
-          updateTopicSelected();
-        } else {
-          toggleDraftPick(id);
-        }
-        return;
-      }
-    }
     // 勾选框/勾选标签属于选择操作，不要冒泡成卡片的「打开编辑」动作。
     if (event.target.closest(".draft-pick, .cc-check, .draft-check, .topic-check-wrap, .topic-check")) return;
     // 折叠箭头（summary）自己处理展开，不要冒泡成卡片的「打开」动作。
@@ -11095,15 +11025,9 @@ function bindEvents() {
     state.accountPicked.clear();
     refreshAccounts().catch((error) => toast(error.message, true));
   });
-  $("#btn-account-batch").addEventListener("click", () => {
-    state.accountBatch = !state.accountBatch;
-    if (!state.accountBatch) state.accountPicked.clear();
-    renderAccounts();
-  });
   const accountBatchDone = $("#btn-account-batch-done");
   if (accountBatchDone) {
     accountBatchDone.addEventListener("click", () => {
-      state.accountBatch = false;
       state.accountPicked.clear();
       renderAccounts();
     });
@@ -11193,8 +11117,7 @@ function bindEvents() {
     clearDraftSelection();
     refreshLibrary().catch((error) => toast(error.message, true));
   });
-  $("#btn-draft-select").addEventListener("click", () => setDraftSelectMode(!state.draftSelectMode));
-  $("#btn-draft-select-done").addEventListener("click", () => setDraftSelectMode(false));
+  $("#btn-draft-select-done").addEventListener("click", () => clearDraftSelection());
   $("#draft-check-all").addEventListener("change", (event) => {
     const checked = event.target.checked;
     state.drafts.forEach((draft) => {
@@ -11389,8 +11312,7 @@ function bindEvents() {
       refreshTopics().catch(reportBackgroundError);
     }, 300);
   });
-  $("#btn-topic-select").addEventListener("click", () => setTopicSelectMode(!state.topicSelectMode));
-  $("#btn-topic-select-done").addEventListener("click", () => setTopicSelectMode(false));
+  $("#btn-topic-select-done").addEventListener("click", () => clearTopicSelection());
   $("#topic-check-all").addEventListener("change", (event) => {
     if (event.target.checked) state.topics.forEach((topic) => state.selectedTopics.add(topic.id));
     else state.selectedTopics.clear();
@@ -11737,20 +11659,14 @@ function renderCardStyleGrid() {
           <i class="mock-bar"></i><i class="mock-line"></i><i class="mock-line short"></i>
           <b>${esc((item.name || "?").slice(0, 1))}</b>
         </span>`;
-    const hint = isCustomTemplateKey(item.key)
-      ? "我的自定义模板 · 选中后生成配图即用此版式"
-      : `${item.name}${item.fit ? ` · ${item.fit}` : item.desc ? ` · ${item.desc}` : ""}`;
     return `
     <button class="style-card${active ? " active" : ""}" type="button"
-      role="radio" aria-checked="${active}" data-key="${esc(item.key)}" title="${esc(hint)}">
+      role="radio" aria-checked="${active}" data-key="${esc(item.key)}" title="${esc(item.name)}">
       <span class="style-card-media">
         ${media}
         <span class="style-card-check" aria-hidden="true">✓</span>
       </span>
       <span class="style-card-name">${esc(item.name)}</span>
-      <span class="style-card-sub">${esc(
-        isCustomTemplateKey(item.key) ? "自定义模板" : item.fit || item.desc || ""
-      )}</span>
     </button>`;
   };
   const withItems = groups.map((group) => ({
@@ -11816,7 +11732,6 @@ function renderCardStyleGrid() {
 }
 
 function syncCardStyleHint() {
-  const hint = $("#card-style-hint");
   const current = $("#style-current");
   const tone = $("#style-tone");
   const design = state.designStyles.find((item) => item.key === state.cardStyle);
@@ -11828,14 +11743,6 @@ function syncCardStyleHint() {
       ? `linear-gradient(135deg, ${colors[0] || "var(--surface-2)"} 0%, ${dot} 100%)`
       : "var(--surface-3)";
   }
-  if (!hint) return;
-  if (!design && isCustomTemplateKey(state.cardStyle)) {
-    hint.textContent = "这个自定义模板已不存在，重新选一个模板";
-    return;
-  }
-  hint.textContent = design
-    ? `${design.name} · ${design.desc}（本机渲染，不调用付费接口）`
-    : "本机渲染，不调用付费接口。";
   renderV2Options();
 }
 

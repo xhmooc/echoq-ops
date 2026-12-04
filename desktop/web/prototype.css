@@ -2223,6 +2223,167 @@ footer.statusbar { flex: 0 0 auto; }
 /* 数据概览容器 */
 #dashboard-body { display: block; }
 #dashboard-body .dash-grid:last-child { margin-bottom: 0; }
+
+/* ============================================================
+   第五轮 UI 复核：勾选框常显 / 配图模板卡片 / 批量条
+   ============================================================ */
+
+/* 1. 配图模板卡片只留名称，居中显示 */
+.style-card { text-align: center; }
+.style-card .style-card-name {
+  width: 100%;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 1px 0 2px;
+}
+
+/* 2. 内容库 / 选题池 / 账号管理统一勾选框：常态轻量可见，选中实心 */
+html body :is(.draft-check, .topic-check, .account-pick) {
+  -webkit-appearance: none;
+  appearance: none;
+  display: inline-block;
+  width: 18px;
+  min-width: 18px;
+  max-width: 18px;
+  height: 18px;
+  min-height: 18px;
+  max-height: 18px;
+  flex: none;
+  margin: 0;
+  padding: 0;
+  border: 1.5px solid color-mix(in srgb, var(--ink-3) 62%, transparent);
+  border-radius: 5px;
+  background-color: var(--surface);
+  background-image: none;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: 12px 12px;
+  box-shadow: 0 1px 2px rgba(20, 24, 28, .12);
+  cursor: pointer;
+  transition: border-color .15s ease, background-color .15s ease, box-shadow .15s ease;
+}
+html body :is(.draft-check, .topic-check, .account-pick):hover {
+  border-color: var(--brand, var(--accent));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand, var(--accent)) 14%, transparent);
+}
+html body :is(.draft-check, .topic-check, .account-pick):checked {
+  border-color: var(--brand, var(--accent));
+  background-color: var(--brand, var(--accent));
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.4 8.2l3.1 3.1 6.1-6.6' fill='none' stroke='%23fff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+html body :is(.draft-check, .topic-check, .account-pick):focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand, var(--accent)) 26%, transparent);
+}
+/* 卡片上的勾选框保持同一尺寸（覆盖旧版 16px 规则） */
+html body #draft-grid .draft-check,
+html body #topic-list .topic-check {
+  width: 18px;
+  min-width: 18px;
+  max-width: 18px;
+  height: 18px;
+  min-height: 18px;
+  max-height: 18px;
+}
+
+/* 内容库：勾选框常显，不占正文和封面标题的位置 */
+html body #draft-grid .cc-check {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 6px;
+  background: transparent;
+  backdrop-filter: none;
+  opacity: 1;
+}
+html body #draft-grid .cc-check .draft-check {
+  background-color: rgba(255, 255, 255, .94);
+  border-color: rgba(255, 255, 255, .62);
+}
+html body #draft-grid .cc-check .draft-check:hover { border-color: #fff; }
+html body #draft-grid .cc-check .draft-check:checked {
+  background-color: var(--brand, var(--accent));
+  border-color: var(--brand, var(--accent));
+  box-shadow: 0 0 0 2px color-mix(in srgb, #fff 58%, transparent), 0 1px 3px rgba(0, 0, 0, .3);
+}
+html body #draft-grid .cc-badges { padding-left: 28px; }
+
+/* 选题池：勾选框常显，固定在第一列，与顶部徽标对齐 */
+html body #topic-list .topic-check-wrap {
+  display: flex;
+  align-items: flex-start;
+  padding-top: 3px;
+}
+html body #topic-list .topic-check { margin-top: 1px; }
+
+/* 账号管理：勾选框常显，与头像行垂直居中 */
+html body #account-grid .account-pick-wrap {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  cursor: pointer;
+}
+html body #account-grid .account-pick { margin: 0; }
+
+/* 3. 批量操作条：只覆盖筛选条本身，不推动列表、不盖住卡片 */
+html body :is(.lib-toolbar, .topic-toolbar, .account-toolbar) { position: relative; }
+html body :is(.lib-toolbar, .topic-toolbar, .account-toolbar) > .select-inline {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  flex-wrap: nowrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0 8px;
+  border-top: 0;
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--line), var(--shadow-sm);
+  overflow: hidden;
+}
+html body :is(.lib-toolbar, .topic-toolbar, .account-toolbar) > .select-inline::-webkit-scrollbar { display: none; }
+html body :is(.lib-toolbar, .topic-toolbar, .account-toolbar) > .select-inline[hidden] { display: none; }
+html body .select-inline .check.all-check { white-space: nowrap; }
+html body .select-inline .bulk-count,
+html body .select-inline .select-done { white-space: nowrap; }
+html body .select-inline .select-actions {
+  flex: 1 1 auto;
+  min-width: 0;
+  flex-wrap: nowrap;
+  align-items: center;
+  height: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+html body .select-inline .select-actions::-webkit-scrollbar { display: none; }
+html body .select-inline .select-actions > * { flex: 0 0 auto; }
+html body .select-inline .select-done {
+  flex: 0 0 auto;
+  margin-left: 0;
+  padding: 0 2px 0 10px;
+  background: var(--surface);
+}
+@media (max-width: 900px) {
+  /* 窄屏批量条空间有限：收起语气体量等可选微调项，保证核心动作完整可见 */
+  html body #topic-select-inline .select-actions .bulk-field { display: none; }
+  html body .select-inline { gap: 6px; }
+}
 #dashboard-body .card { overflow: hidden; }
 #dashboard-body .card-head { padding: 13px 16px; border-bottom: 1px solid var(--line-2); }
 #dashboard-body .chart-legend .lg { width: 7px; height: 7px; border-radius: 2px; display: inline-block; }

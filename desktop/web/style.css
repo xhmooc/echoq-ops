@@ -4494,12 +4494,6 @@ input:focus, select:focus, textarea:focus {
 }
 .select-more summary::-webkit-details-marker { display: none; }
 .select-more .card-more-menu { left: 0; right: auto; }
-/* 未进入多选：卡片上不出现勾选框 */
-#view-library:not(.is-selecting) .cc-check { display: none; }
-#view-topics:not(.is-selecting) .topic-check-wrap { display: none; }
-#view-topics:not(.is-selecting) .topic-card { grid-template-columns: minmax(0, 1fr) 46px !important; }
-#view-topics:not(.is-selecting) .topic-main { grid-column: 1 !important; }
-#view-library.is-selecting .content-card { cursor: pointer; }
 .bulk-scope { margin: 0; padding: 2px 4px 0; color: var(--warn-strong); font-size: 11px; line-height: 1.6; }
 .bulk-scope[hidden] { display: none; }
 .publish-pane .style-trigger { min-height: 36px; }
@@ -9197,14 +9191,6 @@ select,
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.style-card-sub {
-  font-size: 9.5px;
-  line-height: 1.35;
-  color: var(--ink-3);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 /* 自定义模板没有样张时，用配色拼一张能看出调性的小样 */
 .style-card-mock {
   position: absolute;
@@ -9773,11 +9759,6 @@ select,
   #view-library .lib-toolbar .spacer { display: none; }
   #view-library .lib-toolbar .lib-density { display: none; }
   #view-library .lib-toolbar .mini-select { flex: 0 0 auto; max-width: 112px; }
-  #view-library .lib-toolbar .seg,
-  #view-library .lib-toolbar .lib-select-toggle { flex: 0 0 auto; }
-  /* 进多选后动作变多，才允许换行 */
-  #view-library.is-selecting .lib-toolbar { flex-wrap: wrap; }
-  #view-library.is-selecting .lib-toolbar .search-inline,
-  #view-library.is-selecting .lib-toolbar .select-inline { flex: 1 1 100%; }
+  #view-library .lib-toolbar .seg { flex: 0 0 auto; }
 }
 
