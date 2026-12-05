@@ -331,6 +331,59 @@ export function startServer(options: ServerOptions): http.Server {
   return server;
 }
 
+/** 样式/脚本/页面文件在首次启动被安全软件扫描时可重试的次数与间隔。 */
+const STATIC_RETRY_TIMES = 12;
+const STATIC_RETRY_DELAY_MS = 250;
+
+function isCriticalAsset(target: string): boolean {
+  const ext = path.extname(target).toLowerCase();
+  return ext === ".html" || ext === ".css" || ext === ".js";
+}
+
+/**
+ * 读取静态文件。
+ *
+ * 免安装版首次启动时，解压出来的 style.css / app.js 会被安全软件临时独占扫描，
+ * 单次 fs.readFile 失败就会返回 404，浏览器拿到裸 HTML 后不会自动重试，整页
+ * 就一直无样式，只能重启软件。这里对样式/脚本/页面做短时间重试，绕过扫描窗口。
+ */
+async function readStaticFile(target: string, critical: boolean): Promise<Buffer | null> {
+  const tries = critical ? STATIC_RETRY_TIMES : 1;
+  let lastCode = "";
+  for (let attempt = 0; attempt < tries; attempt += 1) {
+    try {
+      const data = await fs.promises.readFile(target);
+      if (data.length > 0) return data;
+      lastCode = "EMPTY";
+    } catch (error) {
+      lastCode = String((error as NodeJS.ErrnoException).code || error);
+    }
+    if (attempt < tries - 1) {
+      await new Promise((resolve) => setTimeout(resolve, STATIC_RETRY_DELAY_MS));
+    }
+  }
+  log.warn(`静态资源读取失败(${lastCode}): ${target}`);
+  return null;
+}
+
+function sendStaticFile(res: http.ServerResponse, target: string): void {
+  void (async () => {
+    const data = await readStaticFile(target, isCriticalAsset(target));
+    if (!data) {
+      if (!res.writableEnded && !res.destroyed) {
+        res
+          .writeHead(404, { "Content-Type": "text/plain; charset=utf-8" })
+          .end("Not Found");
+      }
+      return;
+    }
+    if (res.writableEnded || res.destroyed) return;
+    const type = MIME[path.extname(target).toLowerCase()] || "application/octet-stream";
+    res.writeHead(200, { "Content-Type": type, "Cache-Control": "no-store", ...SECURITY_HEADERS });
+    res.end(data);
+  })();
+}
+
 function serveFrom(res: http.ServerResponse, root: string, relative: string): void {
   const base = path.resolve(root);
   const target = path.resolve(base, relative.replace(/^\/+/, ""));
@@ -338,15 +391,7 @@ function serveFrom(res: http.ServerResponse, root: string, relative: string): vo
     res.writeHead(404).end("Not Found");
     return;
   }
-  fs.readFile(target, (error, data) => {
-    if (error) {
-      res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" }).end("Not Found");
-      return;
-    }
-    const type = MIME[path.extname(target).toLowerCase()] || "application/octet-stream";
-    res.writeHead(200, { "Content-Type": type, "Cache-Control": "no-store", ...SECURITY_HEADERS });
-    res.end(data);
-  });
+  sendStaticFile(res, target);
 }
 
 function serveStatic(
@@ -361,13 +406,5 @@ function serveStatic(
     res.writeHead(404).end("Not Found");
     return;
   }
-  fs.readFile(target, (error, data) => {
-    if (error) {
-      res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" }).end("Not Found");
-      return;
-    }
-    const type = MIME[path.extname(target).toLowerCase()] || "application/octet-stream";
-    res.writeHead(200, { "Content-Type": type, "Cache-Control": "no-store", ...SECURITY_HEADERS });
-    res.end(data);
-  });
+  sendStaticFile(res, target);
 }

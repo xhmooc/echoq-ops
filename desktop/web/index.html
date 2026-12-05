@@ -5,9 +5,36 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>应声运营 · 多平台内容工作台</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23ff2442'/%3E%3Crect x='9' y='8' width='4' height='16' rx='2' fill='%23fff'/%3E%3Crect x='17' y='8' width='4' height='16' rx='2' fill='%23fff' opacity='.55'/%3E%3C/svg%3E" />
+  <script>
+    /* 首次启动时安全软件可能临时锁住样式文件，单次加载失败会让整页永久无样式；
+       这里对加载失败的样式表自动重试两次，避免出现裸 HTML 页面。 */
+    (function () {
+      var retried = {};
+      document.addEventListener(
+        "error",
+        function (event) {
+          var link = event.target;
+          if (!link || link.tagName !== "LINK") return;
+          if ((link.getAttribute("rel") || "").toLowerCase() !== "stylesheet") return;
+          var href = link.getAttribute("href") || "";
+          if (!href) return;
+          var key = href.split("?")[0];
+          var count = retried[key] || 0;
+          if (count >= 2) return;
+          retried[key] = count + 1;
+          var next = link.cloneNode(false);
+          next.href = href + (href.indexOf("?") === -1 ? "?" : "&") + "style-retry=" + retried[key];
+          link.parentNode.insertBefore(next, link.nextSibling);
+          link.parentNode.removeChild(link);
+        },
+        true
+      );
+    })();
+  </script>
   <link rel="stylesheet" href="/static/style.css" />
   <link rel="stylesheet" href="/static/prototype.css" />
   <link rel="stylesheet" href="/static/template-editor.css" />
+  <link rel="stylesheet" href="/static/tutorial.css" />
 </head>
 <body>
   <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
@@ -1791,4 +1818,5 @@
   <script src="/static/app.js"></script>
   <script src="/static/template-editor.js"></script>
   <script src="/static/ui-refresh.js"></script>
+  <script src="/static/tutorial.js"></script>
 </body></html>

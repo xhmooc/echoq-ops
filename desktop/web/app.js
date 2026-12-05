@@ -8943,6 +8943,8 @@ const QR_WINDOW_NOTE = {
     "后台检测到有多个公众号需要选择。点击后会在本机打开一个浏览器窗口，请在里面选好要接入的公众号；窗口最多停留 120 秒，选完会自动关闭，并继续保存登录态。",
   douyin:
     "后台检测到需要完成安全验证。点击后会在本机打开一个浏览器窗口，请按提示验证一次；窗口最多停留 120 秒，完成后会自动关闭，并继续保存登录态。",
+  xiaohongshu:
+    "扫码后小红书可能要求完成安全验证（滑块、短信或身份确认）。点击后会在本机打开登录窗口，请按提示完成；窗口最多停留 120 秒，完成后会自动继续保存登录态。",
   default:
     "当前步骤需要人工确认。点击后会在本机打开一个浏览器窗口，最多停留 120 秒，完成后会自动关闭并继续。",
 };
@@ -11446,6 +11448,8 @@ async function boot() {
   }
   // 样张后台慢慢生成：先出界面，样张好了再回填风格卡片。
   loadDesignSamples();
+  // 首次进入时询问是否观看新手教程。
+  if (window.EchoqTutorial) window.EchoqTutorial.promptIfNeeded();
   setInterval(refreshUpdate, 6 * 60 * 60 * 1000);
   setInterval(() => refreshOverview().catch(reportBackgroundError), 30000);
   setInterval(() => refreshNotifications({ silent: true }), 60000);
