@@ -14,7 +14,7 @@
   <b>0.3.4</b> · Windows 10 / 11 (x64) · <a href="https://ops.echoq.cn/demo/">在线体验原型</a> · <a href="https://github.com/xhmooc/echoq-ops/releases/tag/v0.3.4">下载 0.3.4</a>
 </p>
 
-> 一个跑在本机的 Windows 图文运营工作台。配好账号和频率后，它每天自动完成「找选题 → 写稿 → 配图 → 出图/出视频 → 定时发布 → 回收数据」整条链路；你也可以随时接管，手动挑题、改稿、换图。程序单进程运行，默认只监听 `127.0.0.1:8711`，账号、草稿、配图、发布记录全部保存在本机。仅用于内容创作与运营效率提升，使用前请确认符合各平台规则与当地法律法规。
+> 装在 Windows 上、跑在本机的图文运营工作台。配好账号和频率，它每天自动走完「选题 → 写稿 → 配图 → 排期 → 发布 → 数据回收」；也可以随时接手，换题、改稿、换图。账号、草稿、图片和发布记录都存在本机，服务只监听 `127.0.0.1:8711`。
 
 ![应声运营 · 全自动图文运营](docs/media/hero.gif)
 
@@ -90,9 +90,20 @@
 - **模板编辑器**：官方模板直接看真实出样图，双击转成可编辑版，保存为「我的模板」复用
 - **定时任务配图**：默认每轮从可用模板池随机选一套，该轮所有草稿共用（同一篇多页保持一致）；也可切换为固定模板。运行记录里会写明本轮的 `card_template` 与每篇的文案来源（`llm` / `offline`）
 
-| 手绘插画 |
-| --- |
-|![手绘插画](docs/ui/sketch.png)|
+几种出图样例（均由本机渲染）：
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/ui/cover-feed-short.jpg" width="230" alt="信息流卡片 · 短标题"><br><sub>信息流卡片 · 短标题</sub></td>
+    <td align="center"><img src="docs/ui/cover-feed-long.jpg" width="230" alt="信息流卡片 · 长标题"><br><sub>信息流卡片 · 长标题</sub></td>
+    <td align="center"><img src="docs/ui/cover-photo-cat.jpg" width="230" alt="图文卡片 · 手绘插画"><br><sub>图文卡片 · 手绘插画</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/ui/cover-art.jpg" width="230" alt="艺术字封面"><br><sub>艺术字封面</sub></td>
+    <td align="center"><img src="docs/ui/cover-paper.jpg" width="230" alt="手绘 · 纸张手写"><br><sub>手绘 · 纸张手写</sub></td>
+    <td align="center"><img src="docs/ui/sketch.png" width="230" alt="手绘 · 水墨"><br><sub>手绘 · 水墨</sub></td>
+  </tr>
+</table>
 
 ### 自动排版与动效
 

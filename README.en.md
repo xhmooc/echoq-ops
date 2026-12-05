@@ -14,7 +14,7 @@
   <b>0.3.4</b> · Windows 10 / 11 (x64) · <a href="https://ops.echoq.cn/demo/">Interactive prototype</a> · <a href="https://github.com/xhmooc/echoq-ops/releases/tag/v0.3.4">Download 0.3.4</a>
 </p>
 
-> A Windows content operations workbench that runs locally. Once accounts and a publishing frequency are configured, it runs the whole loop every day: find topics → write → illustrate → render images/video → schedule → publish → collect metrics. You can take over at any step to pick a topic, edit a draft, or swap an image. The app runs as a single process and listens on `127.0.0.1:8711` by default; accounts, drafts, images, and publish records stay on your machine. Intended for content creation and operations efficiency; make sure your use complies with each platform's rules and local laws.
+> A local, Windows-based content operations workbench. Set up your accounts and cadence, and it runs the daily loop for you: find topics → write → illustrate → schedule → publish → collect metrics. Step in anytime to swap a topic, edit a draft, or replace an image. Accounts, drafts, images, and publish records stay on your machine; the app listens only on `127.0.0.1:8711`.
 
 ![EchoQ Ops overview](docs/media/hero.gif)
 
@@ -90,9 +90,20 @@ Generates title, body, and topics per platform and account, with selectable colu
 - **Template editor**: preview real output from official templates, double-click to convert into an editable copy, and save it as "My template" for reuse
 - **Scheduled-run illustration**: each run picks one template from the available pool at random and shares it across that run's drafts (so multiple pages of one post stay consistent); a fixed template can also be selected. Each run record names the `card_template` and the copy source per draft (`llm` / `offline`)
 
-| Hand-drawn illustration |
-| --- |
-|![Hand-drawn illustration](docs/ui/sketch.png)|
+Sample outputs, all rendered locally:
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/ui/cover-feed-short.jpg" width="230" alt="Feed card · short title"><br><sub>Feed card · short title</sub></td>
+    <td align="center"><img src="docs/ui/cover-feed-long.jpg" width="230" alt="Feed card · long title"><br><sub>Feed card · long title</sub></td>
+    <td align="center"><img src="docs/ui/cover-photo-cat.jpg" width="230" alt="Illustrated card · hand-drawn"><br><sub>Illustrated card · hand-drawn</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/ui/cover-art.jpg" width="230" alt="Art-lettering cover"><br><sub>Art-lettering cover</sub></td>
+    <td align="center"><img src="docs/ui/cover-paper.jpg" width="230" alt="Hand-drawn · note paper"><br><sub>Hand-drawn · note paper</sub></td>
+    <td align="center"><img src="docs/ui/sketch.png" width="230" alt="Hand-drawn · sumi-e ink"><br><sub>Hand-drawn · sumi-e ink</sub></td>
+  </tr>
+</table>
 
 ### Layout and motion
 
