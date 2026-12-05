@@ -8,7 +8,7 @@
 
 <p align="center"><b>全自动图文运营</b>：自己找选题、自己写、自己配图、自己排期、自己发。</p>
 
-<p align="center">小红书运营、公众号运营、抖音运营一体化运营工作台：本地运行，一条链路跑完「选题 → 写稿 → 配图 → 排期 → 发布 → 运营数据回收」。</p>
+<p align="center">小红书、公众号、抖音一体化运营工作台：从选题到数据回收，一条链路跑完。</p>
 
 <p align="center">
   <b>0.3.4</b> · Windows 10 / 11 (x64) · <a href="https://ops.echoq.cn/demo/">在线体验原型</a> · <a href="https://github.com/xhmooc/echoq-ops/releases/tag/v0.3.4">下载 0.3.4</a>
