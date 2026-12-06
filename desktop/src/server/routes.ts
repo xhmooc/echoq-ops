@@ -124,6 +124,7 @@ import {
   updateSettings,
 } from "../services/misc";
 import { getTask, submit } from "../services/tasks";
+import { enqueueAcrossPlatforms } from "../services/multiPublish";
 import { renderCardsForDraft } from "../services/cardBatch";
 import { chooseTemplate } from "../services/cardTemplates";
 import { applyTheme, listThemes, render as renderRich } from "../services/richtext";
@@ -665,7 +666,7 @@ export function buildRouter(): Router {
       {
         nickname: payload.nickname,
         redId: payload.red_id,
-        userId: payload.red_id,
+        userId: (state.user_id as string) || payload.red_id,
         avatar: payload.avatar || state.avatar,
       }
     );
@@ -945,7 +946,7 @@ export function buildRouter(): Router {
       if (!candidates.length) {
         throw new HttpError(
           400,
-          "没有可用的小红书账号，请先在「账号」页添加并检查登录"
+          "没有可用的小红书账号，请先在「账号」页添加并检查登录；也可以改用「热榜」挖掘，不需要登录"
         );
       }
       account = candidates[0];
@@ -1064,7 +1065,7 @@ export function buildRouter(): Router {
     if (typeof accountIds === "string") accountIds = accountIds.split(",").filter((item) => item.trim());
     if (payload.enqueue) {
       const ids = (Array.isArray(accountIds) ? accountIds : []).map((item) => Number(item));
-      if (ids.length) enqueueTargets(Number(draft.id), ids, payload.scheduled_at || 0);
+      if (ids.length) enqueueAcrossPlatforms(Number(draft.id), ids, payload.scheduled_at || 0);
       else enqueue(Number(draft.id), null, payload.scheduled_at || 0);
     }
     return ok(getDraft(Number(draft.id)));
@@ -1426,7 +1427,12 @@ export function buildRouter(): Router {
         "公众号草稿入队必须指定 action=draft（保存草稿）或 action=publish（直接发送）"
       );
     }
-    const jobs = enqueueMany(draftIds, accountId, accountIds, ctx.body.scheduled_at || 0, rawAction);
+    const targetIds = accountIds.length ? accountIds : accountId ? [accountId] : [];
+    const jobs = targetIds.length
+      ? draftIds.flatMap((id) =>
+          enqueueAcrossPlatforms(id, targetIds, ctx.body.scheduled_at || 0, rawAction)
+        )
+      : enqueueMany(draftIds, accountId, accountIds, ctx.body.scheduled_at || 0, rawAction);
     return ok(jobs, { total: jobs.length });
   });
   router.post("/api/jobs/:id/cancel", (ctx) => ok(cancelJob(intParam(ctx.params.id, "任务 ID"))));

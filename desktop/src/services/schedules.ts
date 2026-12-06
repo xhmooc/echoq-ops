@@ -289,22 +289,38 @@ export function quickCreateSchedule(payload: Record<string, unknown>): Record<st
   const tone = String(payload.tone || getSetting("draft_style", "story"));
   const style = String(payload.card_style || getSetting("card_style", "memo"));
   const platform = normalizePlatform(payload.platform);
-  if (!isPlatformReady(platform) && (what === "publish" || what === "chain")) {
-    throw new Error(`${platformLabel(platform)}的发布接入位已预留，暂时只能创建「找选题」任务。`);
+  /* 向导可以一次勾选多个平台：仍然只建一条任务，发布阶段按账号平台自动分发，
+     不再拆成「每个平台一条任务、各找各平台草稿」。 */
+  const extra = Array.isArray(payload.platforms)
+    ? payload.platforms.map((item) => normalizePlatform(item))
+    : [];
+  const platforms = [...new Set([platform, ...extra])];
+  if (what === "publish" || what === "chain") {
+    const missing = platforms.filter((key) => !isPlatformReady(key));
+    if (missing.length) {
+      throw new Error(
+        `${missing.map((key) => platformLabel(key)).join("、")}的发布接入位已预留，暂时只能创建「找选题」任务。`
+      );
+    }
   }
-  const account = queryOne<{ id: number }>(
-    "SELECT id FROM accounts WHERE enabled=1 AND platform=? ORDER BY id LIMIT 1",
-    platform
+  const accounts = queryAll<{ id: number; platform: string }>(
+    "SELECT id, platform FROM accounts WHERE enabled=1 ORDER BY id"
   );
-  const accountId = account?.id ?? null;
+  const firstAccount = (keys: string[]): number[] =>
+    keys
+      .map((key) => accounts.find((row) => normalizePlatform(row.platform) === key)?.id)
+      .filter((id): id is number => Boolean(id));
+  const accountIds = what === "mine" ? [] : firstAccount(platforms);
+  const accountId = firstAccount([platform])[0] ?? null;
   let config: Record<string, unknown>;
   if (what === "publish") {
     config = {
       limit: 1,
       visibility: 1,
-      account_ids: accountId ? [accountId] : [],
-      publish_action:
-        platform === "wechat_mp" ? String(payload.publish_action || "publish") : "",
+      account_ids: accountIds,
+      publish_action: platforms.includes("wechat_mp")
+        ? String(payload.publish_action || "publish")
+        : "",
     };
   } else if (what === "mine") {
     config = {
@@ -326,7 +342,7 @@ export function quickCreateSchedule(payload: Record<string, unknown>): Record<st
       min_score: 0,
       product: false,
       account_id: accountId,
-      account_ids: accountId ? [accountId] : [],
+      account_ids: accountIds,
       from_pool: 1,
       tone,
       with_cards: true,
@@ -336,8 +352,9 @@ export function quickCreateSchedule(payload: Record<string, unknown>): Record<st
       card_style_pool: Array.isArray(payload.card_style_pool) ? payload.card_style_pool : [],
       use_llm: true,
       publish: true,
-      publish_action:
-        platform === "wechat_mp" ? String(payload.publish_action || "publish") : "",
+      publish_action: platforms.includes("wechat_mp")
+        ? String(payload.publish_action || "publish")
+        : "",
       visibility: 1,
     };
   }
@@ -355,7 +372,7 @@ export function quickCreateSchedule(payload: Record<string, unknown>): Record<st
     time_of_day: trigger.time_of_day || "09:00",
     weekdays: trigger.weekdays || [],
     interval_minutes: trigger.interval_minutes || 360,
-    auto: false,
+    auto: Boolean(payload.auto),
     enabled: true,
     config,
   });

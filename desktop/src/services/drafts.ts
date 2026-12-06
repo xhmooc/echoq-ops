@@ -124,7 +124,8 @@ export function getDraft(draftId: number): Record<string, unknown> {
 }
 
 export function listDrafts(status = "", limit = 200, offset = 0, platform = ""): Record<string, unknown>[] {
-  let sql = "SELECT * FROM drafts WHERE 1 = 1";
+  /* 多平台分发副本是实现细节：内容库只展示原始内容，避免同一篇出现三张卡片。 */
+  let sql = "SELECT * FROM drafts WHERE IFNULL(source_note,'') NOT LIKE '多平台分发%'";
   const args: unknown[] = [];
   if (status) {
     sql += " AND status = ?";
@@ -149,7 +150,7 @@ export function listDrafts(status = "", limit = 200, offset = 0, platform = ""):
 }
 
 export function countDrafts(status = "", platform = ""): number {
-  let sql = "SELECT COUNT(*) AS n FROM drafts WHERE 1 = 1";
+  let sql = "SELECT COUNT(*) AS n FROM drafts WHERE IFNULL(source_note,'') NOT LIKE '多平台分发%'";
   const args: unknown[] = [];
   if (status) {
     sql += " AND status = ?";

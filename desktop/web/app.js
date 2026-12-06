@@ -597,6 +597,19 @@ function accountsForPlatform(platform) {
   );
 }
 
+/* 真实发布范围：手动勾选的账号优先；一个都没勾时取已选平台里的启用账号。
+   默认三端全选但某个平台没账号时，这里自然只返回有账号的那些。 */
+function publishScopeAccounts() {
+  const platforms = (state.studio && state.studio.platforms) || new Set();
+  const picked = (state.studio && state.studio.accountIds) || new Set();
+  return state.accounts.filter(
+    (account) =>
+      account.enabled &&
+      platforms.has(account.platform || "xiaohongshu") &&
+      (!picked.size || picked.has(account.id))
+  );
+}
+
 
 function esc(value) {
   return String(value === null || value === undefined ? "" : value)
@@ -1336,8 +1349,10 @@ function titleLimitOf() {
   return Math.max(0, Number(studioSpec().title_max) || 0);
 }
 
-/* 与适配器同一份规格：写错当场提示，不等提交才报错。 */
-function studioSpecProblems(values, platformKey = state.studio.platform, contentType = state.studio.contentType) {
+/* 与适配器同一份规格：写错当场提示，不等提交才报错。
+   options.publishScope=true 时按真实发布范围校验账号：只看勾选/已选平台里
+   实际存在的账号，不要求每个默认勾选的平台都必须有账号。 */
+function studioSpecProblems(values, platformKey = state.studio.platform, contentType = state.studio.contentType, options = {}) {
   const info = platformInfo(platformKey) || PLATFORM_FALLBACK;
   const spec = specOf(info.key, contentType);
   const problems = [];
@@ -1401,7 +1416,11 @@ function studioSpecProblems(values, platformKey = state.studio.platform, content
   if (spec.media_type !== "video" && images.some((path) => VIDEO_EXT.includes(fileExt(path)))) {
     problems.push({ field: "media", text: `${info.name}${spec.label}不接受视频文件，请换成图片` });
   }
-  if (!accountsForPlatform(info.key).length) {
+  if (options.publishScope) {
+    if (!publishScopeAccounts().length) {
+      problems.push({ field: "account", text: "还没有可发布的账号，先到「账号」页添加" });
+    }
+  } else if (!accountsForPlatform(info.key).length) {
     problems.push({ field: "account", text: `还没有${info.name}账号，先到「账号」页添加` });
   }
   return problems;
@@ -2338,7 +2357,9 @@ function renderCompliance() {
   const card = $("#compliance-card");
   const values = studioValues();
   const issues = state.studio.issues || [];
-  const problems = studioSpecProblems(values);
+  const problems = studioSpecProblems(values, state.studio.platform, state.studio.contentType, {
+    publishScope: true,
+  });
   const info = studioPlatformInfo();
   const spec = studioSpec();
   if (!values.title && !values.desc) {
@@ -2741,7 +2762,9 @@ function updateStudioMeta() {
   const values = studioValues();
   const spec = studioSpec();
   const info = studioPlatformInfo();
-  const problems = studioSpecProblems(values);
+  const problems = studioSpecProblems(values, state.studio.platform, state.studio.contentType, {
+    publishScope: true,
+  });
   const published = state.studio.draftStatus === "published";
   const queued = state.studio.draftStatus === "queued";
   const blocked = !info.ready;
@@ -2856,13 +2879,21 @@ function renderPlatformUi() {
       if (!visibleKeys.has(key)) state.studio.platforms.delete(key);
     }
     seg.innerHTML = visiblePlatforms
-      .map(
-        (item) => `<button type="button" class="${state.studio.platforms.has(item.key) ? "active" : ""}" data-platform="${esc(
+      .map((item) => {
+        /* 已选平台但没账号：保留勾选（内容仍是三端成稿），只是本次不会分发到这里。 */
+        const hasAccount = state.accounts.some(
+          (account) => account.enabled && (account.platform || "xiaohongshu") === item.key
+        );
+        const hint =
+          state.accounts.length && !hasAccount
+            ? "还没有该平台的启用账号，本次不会分发到这里"
+            : item.status_text || "";
+        return `<button type="button" class="${state.studio.platforms.has(item.key) ? "active" : ""}" data-platform="${esc(
           item.key
-        )}" style="--brand:${esc(item.color || "#8a8f98")}" title="${esc(item.status_text || "")}">${esc(
+        )}" style="--brand:${esc(item.color || "#8a8f98")}" title="${esc(hint)}">${esc(
           item.short || item.name
-        )}</button>`
-      )
+        )}</button>`;
+      })
       .join("");
   }
   const types = publishableContentTypes(info.key);
@@ -3476,7 +3507,9 @@ async function openDraftInStudio(draftId, { step = "" } = {}) {
 function validateStudio(requireImages) {
   const values = studioValues();
   const info = studioPlatformInfo();
-  const problems = studioSpecProblems(values).filter(
+  const problems = studioSpecProblems(values, state.studio.platform, state.studio.contentType, {
+    publishScope: true,
+  }).filter(
     (item) => requireImages || (item.field !== "media" && item.field !== "account")
   );
   hideInline("#title-error");
@@ -4522,14 +4555,7 @@ async function switchDraftCardPlatform(draft) {
 
 function selectedTargets() {
   /* 发布范围 = 选中平台的启用账号；若还手动勾了账号则取交集。 */
-  const platforms = state.studio.platforms;
-  const picked = state.studio.accountIds;
-  return state.accounts
-    .filter(
-      (account) =>
-        account.enabled && platforms.has(account.platform) && (!picked.size || picked.has(account.id))
-    )
-    .map((account) => account.id);
+  return publishScopeAccounts().map((account) => account.id);
 }
 
 async function publishStudio(mode = "queue") {
@@ -4550,13 +4576,15 @@ async function publishStudio(mode = "queue") {
   const values = studioValues();
   const spec = studioSpec();
   const targets = selectedTargets();
-  const targetLabel = targets.length
-    ? targets
-        .map((id) => state.accounts.find((item) => item.id === id))
-        .filter(Boolean)
-        .map((item) => item.nickname || item.name)
-        .join("、")
+  const targetAccounts = targets
+    .map((id) => state.accounts.find((item) => item.id === id))
+    .filter(Boolean);
+  const targetLabel = targetAccounts.length
+    ? targetAccounts.map((item) => item.nickname || item.name).join("、")
     : "自动轮换";
+  /* 主平台不是公众号但勾了公众号账号：分发时会存进公众号草稿箱，不群发。 */
+  const crossWechat = !wechat && targetAccounts.some((item) => item.platform === "wechat_mp");
+  const crossWechatNote = crossWechat ? "\n公众号：保存到草稿箱（不推送关注者）" : "";
   const time = $("#f-schedule").value;
   const mediaLabel = spec.media_type === "video" ? "视频 1 个" : `图片 ${values.images.length} 张`;
   const visibilityLabel = (() => {
@@ -4584,7 +4612,7 @@ async function publishStudio(mode = "queue") {
       : `把《${values.title}》保存到公众号草稿箱？\n账号：${targetLabel}\n封面：${values.images.length} 张\n草稿不会推送给关注者；确认内容后请到公众号后台手动发表。${
           time ? `\n保存时间：${time.replace("T", " ")}` : ""
         }`
-    : `发布《${values.title}》\n平台：${studioPlatformInfo().name} · ${spec.label}\n账号：${targetLabel}\n可见范围：${visibilityLabel}\n素材：${mediaLabel}${
+    : `发布《${values.title}》\n平台：${studioPlatformInfo().name} · ${spec.label}\n账号：${targetLabel}${crossWechatNote}\n可见范围：${visibilityLabel}\n素材：${mediaLabel}${
         time ? `\n预约时间：${time.replace("T", " ")}` : ""
       }`;
   const ok = await confirmDialog(
@@ -4621,7 +4649,9 @@ async function publishStudio(mode = "queue") {
           ? "已提交直接发送，结果以平台回执为准；不会自动重试"
           : "已保存到公众号草稿箱（未推送）"
         : targets.length > 1
-        ? `已分发到 ${targets.length} 个账号`
+        ? `已分发到 ${targets.length} 个账号${crossWechat ? "（公众号存草稿箱）" : ""}`
+        : crossWechat
+        ? "已加入发布队列（公众号存草稿箱）"
         : "已加入发布队列"
     );
     state.studio.draftStatus = "queued";
@@ -7492,7 +7522,7 @@ function openScheduleWizard() {
                 }</label>`
             )
             .join("")}</div>
-          <p class="hint">每个平台各建一条计划；小红书找选题走站内搜索，其它平台自动使用全网热榜。</p>
+          <p class="hint">发布类任务只建一条，同一篇内容会按账号自动分发到你勾选的平台；「只找选题」仍按平台各建一条。</p>
         </div>
       </div>
       <div class="wizard-step" data-step="2" hidden>
@@ -7659,14 +7689,39 @@ function openScheduleWizard() {
             : "draft"
           : "";
       const created = [];
-      for (const platform of platforms) {
-        const name = platforms.length > 1 && baseName ? `${baseName} · ${platformName(platform)}` : baseName;
+      if (wizard.what === "mine") {
+        /* 找选题按平台各建一条：小红书走站内搜索，其它平台用全网热榜。 */
+        for (const platform of platforms) {
+          const name =
+            platforms.length > 1 && baseName ? `${baseName} · ${platformName(platform)}` : baseName;
+          created.push(
+            await api("/api/schedules/quick", {
+              method: "POST",
+              body: {
+                what: wizard.what,
+                platform,
+                when,
+                name,
+                tone: prefs.tone || "",
+                card_style: prefs.card_style || "",
+                auto,
+              },
+            })
+          );
+        }
+      } else {
+        /* 发布/链路只建一条任务：同一篇内容按账号平台自动分发，不拆成三条计划。 */
+        const primary = platforms.includes("xiaohongshu") ? "xiaohongshu" : platforms[0];
+        const suffix = platforms.map((item) => platformName(item)).join("/");
+        const rawName = baseName || wizardAutoName(wizard);
+        const name = platforms.length > 1 ? `${rawName} · ${suffix}`.slice(0, 60) : rawName;
         created.push(
           await api("/api/schedules/quick", {
             method: "POST",
             body: {
               what: wizard.what,
-              platform,
+              platform: primary,
+              platforms,
               when,
               name,
               tone: prefs.tone || "",

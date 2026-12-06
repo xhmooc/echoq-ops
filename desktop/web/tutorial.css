@@ -1,0 +1,148 @@
+/* 新手教程：首次进入询问 + 分步高亮引导。颜色全部走主题变量，深浅色都可用。 */
+
+.tut-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 420;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(20, 12, 14, 0.5);
+  backdrop-filter: blur(6px);
+  animation: tut-fade 0.18s ease-out;
+}
+.tut-mask[hidden] { display: none; }
+
+.tut-card {
+  width: min(470px, calc(100vw - 40px));
+  padding: 26px 26px 20px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.28);
+}
+.tut-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.tut-card h3 {
+  margin: 14px 0 8px;
+  font-size: 20px;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+}
+.tut-card p {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 13.5px;
+  line-height: 1.75;
+}
+.tut-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 22px;
+}
+.tut-actions .tut-spacer { flex: 1; }
+.tut-foot {
+  display: block;
+  margin-top: 12px;
+  color: var(--ink-3);
+  font-size: 11.5px;
+}
+
+/* ---------------- 分步引导 ---------------- */
+
+.tut-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 421;
+}
+.tut-overlay[hidden] { display: none; }
+.tut-overlay.center {
+  background: rgba(20, 12, 14, 0.56);
+  backdrop-filter: blur(3px);
+  animation: tut-fade 0.18s ease-out;
+}
+.tut-spot {
+  position: fixed;
+  z-index: 1;
+  border-radius: 12px;
+  box-shadow: 0 0 0 9999px rgba(20, 12, 14, 0.58);
+  pointer-events: none;
+  transition: top 0.18s ease, left 0.18s ease, width 0.18s ease, height 0.18s ease;
+}
+.tut-overlay.center .tut-spot { display: none; }
+
+.tut-tip {
+  position: fixed;
+  z-index: 2;
+  width: 366px;
+  max-width: calc(100vw - 24px);
+  padding: 16px 18px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+}
+.tut-overlay.center .tut-tip {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(440px, calc(100vw - 40px));
+}
+.tut-tip-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.tut-step {
+  color: var(--accent);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.tut-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink-3);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+.tut-close:hover { background: var(--surface-3); color: var(--ink); }
+.tut-tip h3 {
+  margin: 8px 0 6px;
+  font-size: 16.5px;
+  line-height: 1.4;
+}
+.tut-tip p {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 1.75;
+}
+.tut-tip .tut-actions { margin-top: 16px; }
+
+@keyframes tut-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}

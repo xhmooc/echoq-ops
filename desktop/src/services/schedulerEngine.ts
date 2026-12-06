@@ -10,16 +10,18 @@
 import { now } from "../core/config";
 import { execute, getDb, queryAll, queryOne } from "../core/db";
 import type { AccountRow } from "../core/accounts";
-import { DEFAULT_PLATFORM, normalizePlatform, platformLabel } from "../core/platform";
+import { DEFAULT_PLATFORM, normalizePlatform } from "../core/platform";
 import { mine as xhsMine } from "../platforms/xiaohongshu/adapter";
 import { renderDesignCards, renderDraftCards } from "../render/cards";
 import { generateCopyWithLlm, generateFromBrief } from "./copy";
 import { chooseTemplate, type TemplateChoice } from "./cardTemplates";
 import { createManual, getDraft, updateDraft } from "./drafts";
 import { enqueue, enqueueTargets } from "./queue";
+import { enqueueAcrossPlatforms } from "./multiPublish";
 import { computeNext, KINDS } from "./schedules";
 import { getSetting } from "../core/settings";
 import { ingest, updateTopic } from "./topics";
+import { hotSourceForPlatform, mineHot } from "./topicSources";
 import { runJob } from "./worker";
 
 export const STAGE_LABELS: Record<string, string> = {
@@ -108,8 +110,8 @@ async function runMine(
   config: Record<string, unknown>
 ): Promise<Record<string, unknown>> {
   const mode = String(config.mode || "keyword");
-  if (!["keyword", "competitor", "channel", "trending"].includes(mode)) {
-    throw new Error("挖掘方式只支持 keyword / competitor / channel / trending");
+  if (!["keyword", "competitor", "channel", "trending", "hot"].includes(mode)) {
+    throw new Error("挖掘方式只支持 keyword / competitor / channel / trending / hot");
   }
   let keywords = config.keywords || [];
   if (typeof keywords === "string") {
@@ -120,6 +122,17 @@ async function runMine(
       .filter(Boolean);
   }
   const simulated = Boolean(config.simulate);
+  /* 小红书没登录时的兜底：外部热榜不需要账号，定时选题不会整条失败。 */
+  const hotSource =
+    String(config.hot_source || "").trim() ||
+    hotSourceForPlatform(normalizePlatform(schedule.platform));
+  const hotOptions = {
+    limit: Number(config.limit || 20),
+    keywords: keywordList(keywords),
+    product: Boolean(config.product),
+  };
+  let usedHot = false;
+  let fallbackReason = "";
   let data: Record<string, unknown>;
   if (simulated) {
     // 演练模式：不调用平台接口，用可控的模拟选题走完后续环节。
@@ -149,20 +162,31 @@ async function runMine(
       }))
     );
     data.simulated = true;
+  } else if (mode === "hot" || normalizePlatform(schedule.platform) !== "xiaohongshu") {
+    /* 非小红书平台没有站内搜索，按向导里的承诺直接用对应热榜。 */
+    data = await mineHot(hotSource, hotOptions);
+    usedHot = true;
   } else if (mode === "keyword" && !keywordList(keywords).length) {
     throw new Error("关键词挖掘需要至少一个关键词；也可以开启「模拟演练」先跑通链路");
   } else {
-    data = await xhsMine(mineAccount(schedule, config), {
-      mode,
-      keywords: keywordList(keywords),
-      user_urls: keywordList(config.user_urls),
-      per_kw: Number(config.per_kw || 20),
-      limit: Number(config.limit || 30),
-      sort_type_choice: Number(config.sort_type_choice || 0),
-      detail_limit:
-        config.detail_limit === undefined ? 5 : Number(config.detail_limit),
-      product: Boolean(config.product),
-    });
+    try {
+      data = await xhsMine(mineAccount(schedule, config), {
+        mode,
+        keywords: keywordList(keywords),
+        user_urls: keywordList(config.user_urls),
+        per_kw: Number(config.per_kw || 20),
+        limit: Number(config.limit || 30),
+        sort_type_choice: Number(config.sort_type_choice || 0),
+        detail_limit:
+          config.detail_limit === undefined ? 5 : Number(config.detail_limit),
+        product: Boolean(config.product),
+      });
+    } catch (error) {
+      /* 没登录 / 登录失效 / 接口异常时自动改用外部热榜，不中断整条定时任务。 */
+      fallbackReason = error instanceof Error ? error.message : String(error);
+      data = await mineHot(hotSource, hotOptions);
+      usedHot = true;
+    }
   }
   const minScore = Number(config.min_score || 0);
   let dropped = 0;
@@ -182,6 +206,8 @@ async function runMine(
   }
   const parts = [`新增 ${Number(data.inserted || 0)} 条`, `去重跳过 ${Number(data.skipped || 0)} 条`];
   if (simulated) parts.unshift("模拟挖掘");
+  else if (usedHot && mode === "hot") parts.unshift(`${String(data.source_label || "外部热榜")}挖掘`);
+  else if (usedHot) parts.unshift(`小红书不可用，改用${String(data.source_label || "外部热榜")}`);
   if (minScore > 0) parts.push(`低于 ${minScore} 分丢弃 ${dropped} 条`);
   return {
     message: parts.join("，"),
@@ -192,6 +218,9 @@ async function runMine(
       topic_ids: kept,
       errors: ((data.errors as unknown[]) || []).slice(0, 10),
       simulated,
+      hot: usedHot,
+      hot_source: usedHot ? String(data.source || "") : "",
+      fallback_reason: fallbackReason,
     },
   };
 }
@@ -396,10 +425,7 @@ async function publishDrafts(
       blocked.push(`#${draftId} 已删除`);
       continue;
     }
-    const draftPlatform = String(draft.platform || DEFAULT_PLATFORM);
-    if (draftPlatform !== platform) {
-      blocked.push(`#${draftId} 属于${platformLabel(draftPlatform)}`);
-    } else if (draft.status === "published") {
+    if (draft.status === "published") {
       blocked.push(`#${draftId} 已发布`);
     } else if ((draft.compliance as unknown[])?.length) {
       blocked.push(`#${draftId} 有合规风险`);
@@ -409,6 +435,7 @@ async function publishDrafts(
     ) {
       blocked.push(`#${draftId} 缺配图`);
     } else {
+      /* 不再要求草稿平台与任务平台一致：发布时会按账号平台自动生成副本。 */
       ready.push(draft);
     }
   }
@@ -444,15 +471,21 @@ async function publishDrafts(
     };
   }
 
-  // 公众号：定时链路默认直接发表，除非任务显式配置 publish_action=draft。
+  // 公众号：定时链路默认直接发表，除非任务显式配置 publish_action=draft；
+  // 其它平台的账号由分发层忽略这个动作。
+  const configuredAction = String(config.publish_action || "").trim();
   const action =
-    platform === "wechat_mp" ? String(config.publish_action || "publish") : "";
+    configuredAction === "draft" || configuredAction === "publish"
+      ? configuredAction
+      : platform === "wechat_mp"
+        ? "publish"
+        : "";
   const jobs: Record<string, unknown>[] = [];
   const errors: string[] = [...blocked];
   for (const draft of ready) {
     try {
       if (accountIds.length) {
-        const batch = enqueueTargets(Number(draft.id), accountIds, 0, action);
+        const batch = enqueueAcrossPlatforms(Number(draft.id), accountIds, 0, action);
         jobs.push(...batch);
       } else {
         jobs.push(enqueue(Number(draft.id), null, 0, action));
@@ -521,9 +554,11 @@ async function runPublish(schedule: ScheduleRow, config: Record<string, unknown>
     .filter((item) => Number.isFinite(item) && item > 0);
   if (!draftIds.length) {
     const limit = Math.max(1, Math.min(20, Number(config.limit || 3)));
+    /* 内容库是一份内容多平台分发：不再按平台挑草稿，只排除分发副本，
+       避免把副本当成新的原始内容再次分发。 */
     draftIds = queryAll<{ id: number }>(
-      "SELECT id FROM drafts WHERE status = 'draft' AND platform = ? ORDER BY id DESC LIMIT ?",
-      schedulePlatform(schedule),
+      "SELECT id FROM drafts WHERE status = 'draft' " +
+        "AND IFNULL(source_note,'') NOT LIKE '多平台分发%' ORDER BY id DESC LIMIT ?",
       limit
     ).map((row) => Number(row.id));
   }

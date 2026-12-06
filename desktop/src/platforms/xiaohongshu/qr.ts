@@ -114,7 +114,7 @@ const PAGE_STATE_SCRIPT = `(() => {
       nickname: pick(info, ['nickname', 'nickName', 'name']),
       red_id: pick(info, ['redId', 'red_id', 'redIdStr']),
       user_id: pick(info, ['userId', 'user_id', 'id']),
-      avatar: pick(info, ['image', 'avatar', 'headImg', 'head_img'])
+      avatar: pick(info, ['image', 'avatar', 'images', 'imageb', 'headImg', 'head_img'])
     }
   };
 })()`;
@@ -349,7 +349,15 @@ export class XhsQrSession {
         // 页面里已经出现登录账号信息，说明平台自己认账了，直接完成。
         if (pageProfile) {
           if (current) {
-            this.complete(cookie, pageProfile);
+            /* 页面里的账号信息经常没有头像或用户 ID，先补一次接口资料再保存账号。 */
+            const verified =
+              pageProfile.avatar && pageProfile.user_id ? null : await this.verifyLogin(cookie);
+            this.complete(cookie, {
+              nickname: (verified && verified.nickname) || pageProfile.nickname,
+              red_id: (verified && verified.red_id) || pageProfile.red_id,
+              user_id: (verified && verified.user_id) || pageProfile.user_id,
+              avatar: (verified && verified.avatar) || pageProfile.avatar,
+            });
             return;
           }
           this.setMessage("已登录，但还没读到小红书 Cookie，正在重试");

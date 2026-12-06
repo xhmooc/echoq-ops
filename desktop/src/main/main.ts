@@ -31,6 +31,14 @@ import { disposeRenderer } from "../render/renderer";
 let win: BrowserWindow | null = null;
 let scheduleTimer: NodeJS.Timeout | null = null;
 const SCHEDULE_POLL_MS = 30_000;
+
+/** 窗口/任务栏图标：打包版读 resources/icon.ico，源码运行读仓库 build/icon.ico。 */
+function appIconPath(): string {
+  const packed = path.join(process.resourcesPath || "", "icon.ico");
+  const dev = path.join(__dirname, "..", "..", "..", "build", "icon.ico");
+  if (app.isPackaged && fs.existsSync(packed)) return packed;
+  return fs.existsSync(dev) ? dev : packed;
+}
 // 优先服务真实前端；迁移验证台只作为兜底，方便单独调试 Node 端点。
 const WEB_DIR = fs.existsSync(path.join(WEB_STATIC_DIR, "index.html"))
   ? WEB_STATIC_DIR
@@ -164,6 +172,7 @@ function createWindow(): void {
     minWidth: 1080,
     minHeight: 720,
     title: APP_NAME,
+    icon: appIconPath(),
     backgroundColor: "#f6f4ef",
     autoHideMenuBar: true,
     // 页面自带标题栏（含窗口按钮），去掉系统边框避免出现两层功能栏。
@@ -223,6 +232,8 @@ if (!locked) {
   });
 
   app.whenReady().then(() => {
+    /* Windows 任务栏按 AppUserModelID 归组并取应用图标，不设置会落到 Electron 默认图标。 */
+    if (process.platform === "win32") app.setAppUserModelId("ai.echoq.ops.next");
     ensureDirs();
     log.info(`desktop 启动，数据目录 ${DATA_DIR}`);
     // 首次启动自动生成 secret.key；损坏则备份后重建，避免扫码前被 400 拦住。
